@@ -126,18 +126,18 @@ class FluidView(context: Context) : GLSurfaceView(context) {
         /** Anteil des letzten Drucks als Startwert für den Löser. */
         const val PRESSURE_CARRY = 0.1f
         /** Abklingrate pro Sekunde (e-Funktion) für Farbe bzw. Bewegung. */
-        const val DYE_FADE = 1.25f
-        const val VELOCITY_FADE = 1f
+        const val DYE_FADE = 2.9f
+        const val VELOCITY_FADE = 2.3f
         /** Stärke der Wirbelverstärkung (ε bei Fedkiw). */
-        const val VORTICITY = 16f
+        const val VORTICITY = 6.9f
         /** Radius eines Farbtupfers (1/e), in dp. */
-        const val SPLAT_RADIUS_DP = 39f
+        const val SPLAT_RADIUS_DP = 25.5f
         /** Fingerweg in Pixeln → Anstoß in Pixeln/s. */
-        const val DRAG_GAIN = 80f
-        const val TAP_SPEED = 100f
-        const val BURST_SPEED = 5000f
+        const val DRAG_GAIN = 34f
+        const val TAP_SPEED = 43f
+        const val BURST_SPEED = 2150f
         /** Farbmenge pro Tupfer; Aufsetzen und Vorschau geben ein Vielfaches. */
-        const val BRIGHTNESS = 0.44f
+        const val BRIGHTNESS = 0.19f
         const val TAP_BOOST = 10f
         const val BURST_BOOST = 8f
         /** Belichtung der Anzeige; viel Farbe läuft weich ins Helle statt hart abzuschneiden. */

@@ -138,8 +138,8 @@ object AppState {
 
     /** Intensität des Flüssigkeits-Effekts (Slider-Stellung): 0 = aus, [DEFAULT_FLUID_INTENSITY] = normal, 1 = doppelt. */
     var fluidIntensity: Float
-        get() = audioPrefs?.getFloat("fluid_strength", DEFAULT_FLUID_INTENSITY) ?: DEFAULT_FLUID_INTENSITY
-        set(value) { audioPrefs?.edit()?.putFloat("fluid_strength", value)?.apply() }
+        get() = audioPrefs?.getFloat("fluid_level", DEFAULT_FLUID_INTENSITY) ?: DEFAULT_FLUID_INTENSITY
+        set(value) { audioPrefs?.edit()?.putFloat("fluid_level", value)?.apply() }
     const val DEFAULT_FLUID_INTENSITY = 0.5f
 
     fun addExplorerListener(l: (Boolean) -> Unit) { explorerListeners += l }
