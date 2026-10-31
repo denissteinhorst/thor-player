@@ -59,8 +59,9 @@ object Idle {
     private fun update(force: Boolean) {
         val idle = (SystemClock.uptimeMillis() - lastActivity) / 1000
         // „sofort“ heißt: kurz nach der letzten Berührung
+        // Balken nur bei laufender Musik, die Uhr immer
         val eq = AppState.eqAuto && idle >= maxOf(AppState.eqAutoDelay, MIN_DELAY_S) &&
-            AppState.player?.state == RadioPlayer.State.PLAYING && eqAvailable()
+            (AppState.clockInsteadOfEq || AppState.player?.state == RadioPlayer.State.PLAYING) && eqAvailable()
         val dim = AppState.dimEnabled && idle >= maxOf(AppState.dimDelay, MIN_DELAY_S)
         val o = AppState.offEnabled && idle >= AppState.offDelay
         if (!force && eq == eqDue && dim == dimmed && o == off) return

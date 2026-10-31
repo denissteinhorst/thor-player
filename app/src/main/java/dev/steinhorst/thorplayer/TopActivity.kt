@@ -32,12 +32,15 @@ class TopActivity : Activity(), TouchpadTarget {
     private lateinit var transport: TransportBar
     private lateinit var spectrum: SpectrumView
     private lateinit var spectrumIcon: SpectrumIconView
+    private lateinit var clockIcon: ClockIconView
+    /** Die Visualisierung zeigt gerade die Uhr statt der Balken. */
+    private var spectrumClock = false
     private lateinit var idleShade: IdleShade
     /** Visualisierung wurde vom Ruhezustand eingeblendet (nicht per Icon). */
     private var spectrumAuto = false
     private val idleListener: () -> Unit = {
         if (Idle.eqDue && spectrum.visibility != View.VISIBLE) {
-            showSpectrum(true)
+            showSpectrum(true, AppState.clockInsteadOfEq)
             spectrumAuto = true
         } else if (!Idle.eqDue && spectrumAuto) {
             showSpectrum(false)
@@ -115,7 +118,9 @@ class TopActivity : Activity(), TouchpadTarget {
         }
         player.streamTitleListener = { variant, title ->
             // "Interpret - Titel"; der Sendername allein ist kein Lied
-            if (!title.equals(variant.station, ignoreCase = true) && !title.equals(variant.name, ignoreCase = true)) {
+            val song = !title.equals(variant.station, ignoreCase = true) && !title.equals(variant.name, ignoreCase = true)
+            carousel.setStreamTitle(title.takeIf { song })
+            if (song) {
                 val parts = title.split(" - ", limit = 2)
                 if (parts.size == 2) spectrum.showTitle(parts[1].trim(), parts[0].trim())
                 else spectrum.showTitle(title, variant.station)
@@ -128,7 +133,8 @@ class TopActivity : Activity(), TouchpadTarget {
         gridIcon = GridIconView(this)
         controls = ControlsBar(this)
         spectrum = SpectrumView(this).apply { visibility = View.GONE }
-        spectrumIcon = SpectrumIconView(this).apply { setOnClickListener { toggleSpectrum() } }
+        spectrumIcon = SpectrumIconView(this).apply { setOnClickListener { toggleSpectrum(clock = false) } }
+        clockIcon = ClockIconView(this).apply { setOnClickListener { toggleSpectrum(clock = true) } }
         root = FrameLayout(this).apply {
             addView(carousel, FrameLayout.LayoutParams(-1, -1))
             addView(grid, FrameLayout.LayoutParams(-1, -1))
@@ -139,8 +145,8 @@ class TopActivity : Activity(), TouchpadTarget {
         applyLayout()
         idleShade = IdleShade(this, root)
         Idle.eqAvailable = {
-            !isSwapped(true) && (spectrum.visibility != View.VISIBLE || spectrumAuto) &&
-                checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            !isSwapped(true) && (spectrum.visibility != View.VISIBLE || spectrumAuto) && (AppState.clockInsteadOfEq ||
+                checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
         }
         Idle.addListener(idleListener)
         displayManager.registerDisplayListener(displayLogListener, null)
@@ -222,15 +228,25 @@ class TopActivity : Activity(), TouchpadTarget {
             root.removeView(transport)
             root.removeView(controls)
         }
-        // Spektrum-Analyzer nur im Zwei-Bildschirm-Modus (Icon oben rechts, wo sonst das Ordner-Icon sitzt)
+        // Spektrum-Analyzer nur im Zwei-Bildschirm-Modus: Icon oben rechts (wo sonst das Ordner-Icon sitzt),
+        // auf einer Linie mit der Kopfzeile des Explorers; deren Pfad endet vor dem Icon
         if (combined) {
             showSpectrum(false)
             root.removeView(spectrumIcon)
+            root.removeView(clockIcon)
         } else if (spectrumIcon.parent == null) {
-            root.addView(spectrumIcon, FrameLayout.LayoutParams(dp(64), dp(64), Gravity.TOP or Gravity.END).apply {
-                topMargin = dp(12); marginEnd = dp(20)
+            root.addView(spectrumIcon, FrameLayout.LayoutParams(dp(64), dp(48), Gravity.TOP or Gravity.END).apply {
+                marginEnd = dp(20)
+            })
+            // Uhr links daneben
+            root.addView(clockIcon, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END).apply {
+                marginEnd = dp(84)
             })
         }
+        explorer.setHeaderEndInset(if (combined) 0 else dp(112))
+        // Sendername/Liedtitel ober- und unterhalb des Karussells, in der kombinierten Ansicht zwischen Icons und Steuerleiste
+        carousel.insetTop = dp(if (combined) 88 else 0).toFloat()
+        carousel.insetBottom = dp(if (combined) 120 else 0).toFloat()
         // Fokus-Markierung nur, wenn das Touchpad unten existiert
         explorer.focusByDefault = !combined
         grid.focusByDefault = !combined
@@ -268,20 +284,31 @@ class TopActivity : Activity(), TouchpadTarget {
     /** Dateiname ohne Endung und ohne angehängte Video-ID wie " [qIlr0VvuRiM]". */
     private fun displayName(file: String) = file.substringBeforeLast('.').replace(Regex("""\s*\[[A-Za-z0-9_-]{11}]$"""), "")
 
-    private fun toggleSpectrum() {
-        if (spectrum.visibility == View.VISIBLE) return showSpectrum(false)
+    /** Icon: dieselbe Ansicht schließen, sonst Balken bzw. Uhr zeigen (auch umschalten). */
+    private fun toggleSpectrum(clock: Boolean) {
+        if (spectrum.visibility == View.VISIBLE && spectrumClock == clock) return showSpectrum(false)
         // Der Visualizer braucht die Mikrofon-Berechtigung, liest aber nur die eigene Wiedergabe
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) showSpectrum(true)
+        if (clock || checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) showSpectrum(true, clock)
         else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_SPECTRUM)
     }
 
-    private fun showSpectrum(show: Boolean) {
-        if (show == (spectrum.visibility == View.VISIBLE)) return
-        Log.i(TAG, "top: spectrum ${if (show) "on" else "off"}")
-        spectrumIcon.active = show
+    private fun showSpectrum(show: Boolean, clock: Boolean = false) {
+        val visible = spectrum.visibility == View.VISIBLE
+        if (!show && !visible) return
+        if (show && visible && clock == spectrumClock) return
+        Log.i(TAG, "top: ${if (clock) "clock" else "spectrum"} ${if (show) "on" else "off"}")
+        spectrumIcon.active = show && !clock
+        clockIcon.active = show && clock
         if (!show) spectrumAuto = false
-        if (show) spectrum.start(player.audioSessionId) else spectrum.stop()
-        fade(spectrum, show)
+        spectrum.stop()
+        if (show) {
+            spectrumClock = clock
+            spectrum.start(player.audioSessionId, clock)
+        }
+        if (show != visible) fade(spectrum, show)
+        // Icons verschwinden mit der Ansicht; ein Tipp auf den Bildschirm holt sie kurz zurück
+        root.removeCallbacks(hideOverlayIcons)
+        showOverlayIcons(!show)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -491,7 +518,29 @@ class TopActivity : Activity(), TouchpadTarget {
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         idleShade.onInput()
-        return super.dispatchTouchEvent(ev)
+        val handled = super.dispatchTouchEvent(ev)
+        // Erst nach dem Zustellen einblenden, damit derselbe Tipp kein Icon auslöst
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && spectrum.visibility == View.VISIBLE) {
+            showOverlayIcons(true)
+            root.removeCallbacks(hideOverlayIcons)
+            root.postDelayed(hideOverlayIcons, OVERLAY_ICONS_MS)
+        }
+        return handled
+    }
+
+    private val hideOverlayIcons = Runnable { if (spectrum.visibility == View.VISIBLE) showOverlayIcons(false) }
+
+    /** Uhr-/EQ-Icon weich ein- bzw. ausblenden. */
+    private fun showOverlayIcons(show: Boolean) {
+        for (icon in listOf(spectrumIcon, clockIcon)) {
+            icon.animate().cancel()
+            if (show) {
+                icon.visibility = View.VISIBLE
+                icon.animate().alpha(1f).setDuration(200).start()
+            } else {
+                icon.animate().alpha(0f).setDuration(300).withEndAction { icon.visibility = View.GONE }.start()
+            }
+        }
     }
 
     // Spulen gilt immer dem laufenden lokalen Titel
@@ -572,3 +621,5 @@ class TopActivity : Activity(), TouchpadTarget {
 }
 
 private const val REQUEST_SPECTRUM = 43
+/** So lange bleiben die Icons über Uhr/EQ nach einem Tipp sichtbar. */
+private const val OVERLAY_ICONS_MS = 4000L

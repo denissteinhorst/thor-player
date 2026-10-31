@@ -153,6 +153,20 @@ class ExplorerView(
             addView(empty, FrameLayout.LayoutParams(-1, -1))
         }, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         list.emptyView = empty
+        // Listenhöhe ändert sich beim Moduswechsel (Ränder für Icons/Steuerleiste): Markierung neu mittig setzen
+        list.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top == oldBottom - oldTop) return@addOnLayoutChangeListener
+            if (focusShown) applyFocus()
+            if (centerPending) {
+                centerPending = false
+                list.post(::scrollPlayingToCenter)
+            }
+        }
+    }
+
+    /** Platz rechts in der Kopfzeile freihalten (für ein Icon darüber). */
+    fun setHeaderEndInset(px: Int) {
+        header.layoutParams = (header.layoutParams as LayoutParams).apply { marginEnd = px }
     }
 
     /** Neues Wurzelverzeichnis (oder keins). */
@@ -441,9 +455,12 @@ class ExplorerView(
     /** Markierung standardmäßig zeigen (Zwei-Bildschirm-Modus mit Touchpad); sonst erst bei Gamepad-Eingabe. */
     var focusByDefault = false
         set(value) {
+            if (value == field) return
             field = value
-            if (value) showFocus() else hideFocus()
+            if (value) focusPlaying() else { hideFocus(); centerPlaying() }
         }
+    /** Laufenden Titel nach der nächsten Größenänderung der Liste mittig zeigen. */
+    private var centerPending = false
     private var focusShown = false
     private var focusPos = 0f
     private var focusAnim: android.animation.ValueAnimator? = null
@@ -478,6 +495,27 @@ class ExplorerView(
         focusShown = false
         stopFocusMotion()
         focusOverlay.visibility = View.GONE
+    }
+
+    /** Laufenden Titel mittig in die Liste scrollen (beim Kombinieren, ohne Markierung). */
+    private fun centerPlaying() {
+        centerPending = true
+        list.post(::scrollPlayingToCenter)
+    }
+
+    private fun scrollPlayingToCenter() {
+        val pos = playingUri?.let { u -> entries.indexOfFirst { it.uri == u } } ?: -1
+        if (pos < 0 || list.height == 0) return
+        list.setSelectionFromTop(pos, ((list.height - rowH) / 2).toInt())
+    }
+
+    /** Markierung auf den laufenden Titel (z.B. zurück aus der kombinierten Ansicht); steht er nicht hier, wie [showFocus]. */
+    private fun focusPlaying() {
+        val pos = playingUri?.let { u -> entries.indexOfFirst { it.uri == u } } ?: -1
+        if (pos < 0) return showFocus()
+        stopFocusMotion()
+        focusPos = pos.toFloat()
+        showFocusAt()
     }
 
     /** Markierung (wieder) zeigen – auf dem Eintrag, der gerade in der Mitte sichtbar ist. */

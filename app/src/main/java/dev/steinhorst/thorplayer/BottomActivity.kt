@@ -35,10 +35,11 @@ class BottomActivity : Activity() {
             fluid = FluidView(context)
             addView(fluid, FrameLayout.LayoutParams(-1, -1))
             // Touchpad liegt unter allen Buttons; Fadenkreuz nur im freien Bereich zwischen Buttons und Steuerleiste
-            addView(TouchpadView(context).apply {
+            val touchpad = TouchpadView(context).apply {
                 setPadding(0, dp(88), 0, dp(120))
                 onRawTouch = fluid::touch
-            }, FrameLayout.LayoutParams(-1, -1))
+            }
+            addView(touchpad, FrameLayout.LayoutParams(-1, -1))
             addView(FolderIconView(context), FrameLayout.LayoutParams(dp(64), dp(64), Gravity.TOP or Gravity.END).apply {
                 topMargin = dp(12); marginEnd = dp(20)
             })
@@ -56,6 +57,7 @@ class BottomActivity : Activity() {
             addView(ColorDrawer(context).apply {
                 // Vorschau oberhalb der geöffneten Schublade
                 onPick = { fluid.burst(0.3f + Math.random().toFloat() * 0.4f, 0.2f) }
+                handOff = touchpad
             }, FrameLayout.LayoutParams(-1, -1))
         }
         setContentView(root)

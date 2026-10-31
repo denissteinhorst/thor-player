@@ -159,6 +159,11 @@ object AppState {
         get() = audioPrefs?.getInt("eq_auto_delay", 15) ?: 15
         set(value) { audioPrefs?.edit()?.putInt("eq_auto_delay", value)?.apply(); Idle.settingsChanged() }
 
+    /** Im Ruhezustand die Uhr statt der Balken zeigen. */
+    var clockInsteadOfEq: Boolean
+        get() = audioPrefs?.getBoolean("clock_instead", false) ?: false
+        set(value) { audioPrefs?.edit()?.putBoolean("clock_instead", value)?.apply(); Idle.settingsChanged() }
+
     var dimEnabled: Boolean
         get() = audioPrefs?.getBoolean("dim_enabled", true) ?: true
         set(value) { audioPrefs?.edit()?.putBoolean("dim_enabled", value)?.apply(); Idle.settingsChanged() }

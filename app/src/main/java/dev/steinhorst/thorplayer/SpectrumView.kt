@@ -28,6 +28,10 @@ class SpectrumView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
     private val barPaint = Paint()
     private val peakPaint = Paint()
+    private val clockPath = android.graphics.Path()
+    private val clockPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** Segmentdicke, für die der Eckenradius zuletzt gesetzt wurde. */
+    private var clockCornerT = 0f
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeCap = Paint.Cap.ROUND
         strokeWidth = 2.5f * density
@@ -84,9 +88,18 @@ class SpectrumView(context: Context) : View(context) {
         setBackgroundColor(Color.BLACK)
     }
 
-    /** An die Audio-Session hängen und Animation starten. */
-    fun start(sessionId: Int) {
-        if (visualizer != null) return
+    /** Uhr statt Balken (braucht keinen Visualizer). */
+    private var clock = false
+    private var running = false
+
+    /** Animation starten: Balken an der Audio-Session bzw. die Uhr ([clock]). */
+    fun start(sessionId: Int, clock: Boolean = false) {
+        if (running) return
+        running = true
+        this.clock = clock
+        lastFrame = 0L
+        postInvalidateOnAnimation()
+        if (clock) return
         try {
             visualizer = Visualizer(sessionId).apply {
                 captureSize = Visualizer.getCaptureSizeRange()[1]
@@ -103,8 +116,6 @@ class SpectrumView(context: Context) : View(context) {
             Log.e(TAG, "spectrum: cannot attach visualizer", e)
             visualizer = null
         }
-        lastFrame = 0L
-        postInvalidateOnAnimation()
     }
 
     /** Liedwechsel: Titel einige Sekunden mittig einblenden. */
@@ -133,6 +144,7 @@ class SpectrumView(context: Context) : View(context) {
     }
 
     fun stop() {
+        running = false
         visualizer?.run { enabled = false; release() }
         visualizer = null
         target.fill(0f); level.fill(0f); peak.fill(0f)
@@ -231,33 +243,48 @@ class SpectrumView(context: Context) : View(context) {
         updateColors()
 
         val preset = SpectrumPreset.ALL[AppState.spectrumPreset]
-        val pad = PAD_DP * density
-        val areaH = height - 2 * pad
-        val slot = (width - 2 * pad) / BARS
-        val bottom = height - pad
         preset.grid?.let {
             gridPaint.color = it
             canvas.drawPoints(gridDots, gridPaint)
             gridPaint.color = preset.axis
             canvas.drawPoints(axisDots, gridPaint)
         }
-        if (preset.solid) {
-            // Durchgehende Balken, darüber eine dünne Kappe mit kleinem Abstand
-            val barW = slot * 0.7f
-            val capH = 4 * density
-            val gap = 3 * density
-            for (b in 0 until BARS) {
-                val left = pad + b * slot + (slot - barW) / 2
-                val top = bottom - level[b] * (areaH - capH - gap)
-                if (level[b] > 0f) canvas.drawRect(left, top, left + barW, bottom, barPaint)
-                val capY = bottom - peak[b] * (areaH - capH - gap) - gap
-                canvas.drawRect(left, capY - capH, left + barW, capY, peakPaint)
-            }
-            drawTitle(canvas)
-            drawScrub(canvas)
-            if (visualizer != null) postInvalidateOnAnimation()
-            return
+        when {
+            clock -> drawClock(canvas)
+            preset.solid -> drawSolidBars(canvas)
+            else -> drawSegmentedBars(canvas)
         }
+        drawTitle(canvas)
+        drawScrub(canvas)
+        if (!running) return
+        // Uhr ohne Einblendungen: einmal pro Sekunde reicht
+        if (clock && title == null && scrubTitle == null) postInvalidateDelayed(1000 - System.currentTimeMillis() % 1000)
+        else postInvalidateOnAnimation()
+    }
+
+    /** Durchgehende Balken, darüber eine dünne Kappe mit kleinem Abstand. */
+    private fun drawSolidBars(canvas: Canvas) {
+        val pad = PAD_DP * density
+        val areaH = height - 2 * pad
+        val slot = (width - 2 * pad) / BARS
+        val bottom = height - pad
+        val barW = slot * 0.7f
+        val capH = 4 * density
+        val gap = 3 * density
+        for (b in 0 until BARS) {
+            val left = pad + b * slot + (slot - barW) / 2
+            val top = bottom - level[b] * (areaH - capH - gap)
+            if (level[b] > 0f) canvas.drawRect(left, top, left + barW, bottom, barPaint)
+            val capY = bottom - peak[b] * (areaH - capH - gap) - gap
+            canvas.drawRect(left, capY - capH, left + barW, capY, peakPaint)
+        }
+    }
+
+    private fun drawSegmentedBars(canvas: Canvas) {
+        val pad = PAD_DP * density
+        val areaH = height - 2 * pad
+        val slot = (width - 2 * pad) / BARS
+        val bottom = height - pad
         val segH = 4 * density
         val segGap = 3 * density
         val step = segH + segGap
@@ -274,9 +301,75 @@ class SpectrumView(context: Context) : View(context) {
             val capY = bottom - (peak[b] * segments).toInt() * step - segGap
             canvas.drawRect(left, capY - segH * 1.6f, left + barW, capY, peakPaint)
         }
-        drawTitle(canvas)
-        drawScrub(canvas)
-        if (visualizer != null) postInvalidateOnAnimation()
+    }
+
+    /**
+     * Uhr HH:MM als 7-Segment-Anzeige wie ein LED-Wecker (leicht kursiv), in den Farben des Presets
+     * (gleicher Verlauf wie die Balken). Nicht höher als die mittlere Karte im Karussell.
+     */
+    private fun drawClock(canvas: Canvas) {
+        val cal = java.util.Calendar.getInstance()
+        val h = cal.get(java.util.Calendar.HOUR_OF_DAY)
+        val m = cal.get(java.util.Calendar.MINUTE)
+        val digitH = minOf(centerTileWidth(width.toFloat(), 16 * density) / 1.5f, height * 0.8f)
+        val digitW = digitH * 0.56f
+        val t = digitH * 0.12f // Segmentdicke, für alle Segmente gleich
+        val digitGap = digitW * 0.32f
+        val colonW = digitW * 0.85f // Platz für den Doppelpunkt, wie beim Wecker deutlich luftiger als zwischen Ziffern
+        val totalW = 4 * digitW + 2 * digitGap + colonW
+        var x = (width - totalW) / 2
+        val top = (height - digitH) / 2
+        clockPath.reset()
+        for ((i, d) in intArrayOf(h / 10, h % 10, m / 10, m % 10).withIndex()) {
+            addDigit(d, x, top, digitW, digitH, t)
+            x += digitW
+            if (i == 1) {
+                // Doppelpunkt: zwei runde Punkte
+                for (fy in floatArrayOf(0.27f, 0.73f)) clockPath.addCircle(x + colonW / 2, top + digitH * fy, t * 0.75f, android.graphics.Path.Direction.CW)
+                x += colonW
+            } else if (i < 3) {
+                x += digitGap
+            }
+        }
+        clockPaint.shader = barPaint.shader
+        // Abgerundete Segmentecken
+        if (clockCornerT != t) {
+            clockCornerT = t
+            clockPaint.pathEffect = android.graphics.CornerPathEffect(t * 0.2f)
+        }
+        // Leicht nach rechts geneigt, um die Mitte
+        canvas.save()
+        canvas.translate(width / 2f, height / 2f)
+        canvas.skew(-CLOCK_SLANT, 0f)
+        canvas.translate(-width / 2f, -height / 2f)
+        canvas.drawPath(clockPath, clockPaint)
+        canvas.restore()
+    }
+
+    /**
+     * Ziffer [d] aus Segmenten a–g (oben, rechts oben, rechts unten, unten, links unten, links oben, Mitte):
+     * äußere Segmente als Trapez mit 45°-Schrägen in den Ecken und spitzem Ende zur Mitte, die Mitte als Sechseck.
+     */
+    private fun addDigit(d: Int, left: Float, top: Float, w: Float, h: Float, t: Float) {
+        val mask = DIGIT_SEGMENTS[d]
+        val g = t * 0.22f // Fuge
+        val r = left + w
+        val b = top + h
+        val mid = top + h / 2
+        val half = t / 2
+        fun seg(bit: Int, vararg pts: Float) {
+            if (mask and (1 shl bit) == 0) return
+            clockPath.moveTo(pts[0], pts[1])
+            for (i in 2 until pts.size step 2) clockPath.lineTo(pts[i], pts[i + 1])
+            clockPath.close()
+        }
+        seg(0, left + g, top, r - g, top, r - t - g, top + t, left + t + g, top + t)
+        seg(3, left + g, b, r - g, b, r - t - g, b - t, left + t + g, b - t)
+        seg(6, left + half + g, mid, left + t + g, mid - half, r - t - g, mid - half, r - half - g, mid, r - t - g, mid + half, left + t + g, mid + half)
+        seg(5, left, top + g, left + t, top + t + g, left + t, mid - half - g, left + half, mid - g, left, mid - half - g)
+        seg(4, left, b - g, left + t, b - t - g, left + t, mid + half + g, left + half, mid + g, left, mid + half + g)
+        seg(1, r, top + g, r - t, top + t + g, r - t, mid - half - g, r - half, mid - g, r, mid - half - g)
+        seg(2, r, b - g, r - t, b - t - g, r - t, mid + half + g, r - half, mid + g, r, mid + half + g)
     }
 
     /** Titelanzeige beim Spulen: Titel, Interpret, Fortschrittsbalken und Zeit, mittig auf dunklem Grund. */
@@ -383,6 +476,10 @@ class SpectrumView(context: Context) : View(context) {
 
     private companion object {
         const val PAD_DP = 24
+        /** Neigung der Uhrziffern (tan des Winkels, ca. 6°). */
+        const val CLOCK_SLANT = 0.1f
+        /** Segmente a–g je Ziffer als Bits (a = Bit 0 … g = Bit 6). */
+        val DIGIT_SEGMENTS = intArrayOf(0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F)
         const val TITLE_FADE_IN_S = 0.3f
         const val TITLE_HOLD_S = 4f
         const val TITLE_FADE_OUT_S = 0.8f
@@ -437,7 +534,7 @@ class SpectrumPreset(
             SpectrumPreset("LEDs", LED_FALLBACK, Direction.HORIZONTAL, followsLeds = true),
             SpectrumPreset("Feuer", c(0xFF8B0000, 0xFFE02010, 0xFFFF7A00, 0xFFFFC820, 0xFFFFF0A0)),
             SpectrumPreset("Eis", c(0xFF0A1E64, 0xFF1E64C8, 0xFF50B4F0, 0xFFA0E6FF, 0xFFF0FCFF)),
-            SpectrumPreset("Nacht", c(0xFF3A0000, 0xFF5A0A06, 0xFF74180C, 0xFF862412), peak = 0xFF3A1010.toInt()),
+            SpectrumPreset("Nacht", c(0xFFC23A2E, 0xFFC23A2E), peak = 0xFFC23A2E.toInt()),
             SpectrumPreset("Neon", c(0xFF00E5FF, 0xFF4060FF, 0xFF9B30FF, 0xFFE020D0, 0xFFFF3080), Direction.DIAGONAL),
             SpectrumPreset("Winamp", c(0xFF2FA82F, 0xFF46C23A, 0xFF8FCC2E, 0xFFE0C02A, 0xFFE8862C, 0xFFD8432A),
                 peak = 0xFFB4B4B4.toInt(), solid = true, grid = 0xFF1A2440.toInt(), axis = 0xFF2F5FB8.toInt()),
@@ -481,6 +578,30 @@ class SpectrumPreset(
                 else -> it.colors
             }
         }
+    }
+}
+
+/** Icon für die Uhr: Zifferblatt mit zwei Zeigern; hell, solange sie läuft. */
+class ClockIconView(context: Context) : View(context) {
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val density = resources.displayMetrics.density
+    var active = false
+        set(value) { field = value; invalidate() }
+
+    override fun onDraw(canvas: Canvas) {
+        val r = 9 * density // 18 dp wie die anderen Icons
+        val cx = width / 2f
+        val cy = height / 2f
+        paint.alpha = if (active) 255 else ICON_ALPHA
+        paint.strokeWidth = 2 * density
+        canvas.drawCircle(cx, cy, r - density, paint)
+        canvas.drawLine(cx, cy, cx, cy - r * 0.55f, paint)
+        canvas.drawLine(cx, cy, cx + r * 0.4f, cy, paint)
     }
 }
 

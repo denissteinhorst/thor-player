@@ -27,7 +27,7 @@ class IcyProxy(private val onTitle: (String) -> Unit) {
 
     /** Lokale URL für den MediaPlayer, die [url] durchreicht. */
     fun wrap(url: String): String {
-        val s = server ?: ServerSocket(0, 8, InetAddress.getLoopbackAddress()).also {
+        val s = server ?: ServerSocket(0, 8, InetAddress.getByName("127.0.0.1")).also {
             server = it
             Thread({ acceptLoop(it) }, "icy-accept").apply { isDaemon = true }.start()
         }
@@ -66,6 +66,7 @@ class IcyProxy(private val onTitle: (String) -> Unit) {
         var conn: HttpURLConnection? = null
         try {
             conn = open(url)
+            Log.d(TAG, "icy: upstream ${conn.responseCode} ${conn.contentType} metaint=${conn.getHeaderField("icy-metaint")}")
             val metaInt = conn.getHeaderFieldInt("icy-metaint", 0)
             val type = conn.contentType ?: "audio/mpeg"
             val out = client.getOutputStream()
@@ -102,7 +103,7 @@ class IcyProxy(private val onTitle: (String) -> Unit) {
             }
         } catch (e: Exception) {
             // Abbruch durch den MediaPlayer (Stopp/Senderwechsel) ist normal
-            if (mine == session) Log.w(TAG, "icy: stream ended: ${e.message}")
+            if (mine == session) Log.w(TAG, "icy: stream ended", e)
         } finally {
             conn?.disconnect()
         }

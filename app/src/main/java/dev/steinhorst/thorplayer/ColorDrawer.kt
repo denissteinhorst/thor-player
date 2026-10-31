@@ -39,6 +39,11 @@ class ColorDrawer(context: Context) : View(context) {
     /** Wird nach jeder Auswahl aufgerufen (für einen Farbstoß als Vorschau). */
     var onPick: (() -> Unit)? = null
 
+    /** Touchpad darunter: Zwei-Finger-Gesten, die am Griff beginnen, gehören ihm. */
+    var handOff: View? = null
+    /** Die laufende Geste wird an [handOff] weitergereicht. */
+    private var forwarding = false
+
     private val density = resources.displayMetrics.density
     private fun dp(v: Float) = v * density
 
@@ -123,6 +128,7 @@ class ColorDrawer(context: Context) : View(context) {
     private val presetY get() = contentTop + dp(52f)
     private fun presetX(i: Int) = left + (right - left) * i / SpectrumPreset.ALL.lastIndex
     private val eqRowY get() = contentTop + dp(134f)
+    private val clockRowY get() = contentTop + dp(238f)
 
     // Tab „Display“
     private val dimRowY get() = contentTop + dp(18f)
@@ -281,6 +287,15 @@ class ColorDrawer(context: Context) : View(context) {
         }
         labelPaint.textSize = small
         drawTimed(canvas, eqSetting, eqRowY, a)
+        // Uhr statt Balken (nur Schalter)
+        labelPaint.textAlign = Paint.Align.LEFT
+        labelPaint.alpha = (255 * a).toInt()
+        val normal = labelPaint.textSize
+        labelPaint.textSize = dp(15f)
+        canvas.drawText("Uhr statt Visualisierung", left, clockRowY - (labelPaint.descent() + labelPaint.ascent()) / 2, labelPaint)
+        labelPaint.textSize = normal
+        labelPaint.textAlign = Paint.Align.CENTER
+        drawSwitch(canvas, right - switchW, clockRowY, AppState.clockInsteadOfEq, a)
     }
 
     private fun drawDisplay(canvas: Canvas, a: Float) {
@@ -406,9 +421,30 @@ class ColorDrawer(context: Context) : View(context) {
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (forwarding) {
+            handOff?.dispatchTouchEvent(e)
+            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) forwarding = false
+            return true
+        }
         val x = e.x
         val y = e.y
         when (e.actionMasked) {
+            // Zweiter Finger: keine Schubladen-Geste – zurückfedern; war sie zu, übernimmt das Touchpad
+            MotionEvent.ACTION_POINTER_DOWN -> if (mode != Mode.NONE) {
+                velocity?.recycle()
+                velocity = null
+                mode = Mode.NONE
+                activeTimed = null
+                animateTo(downProgress)
+                val target = handOff
+                if (downProgress == 0f && target != null) {
+                    forwarding = true
+                    val down = MotionEvent.obtain(e.downTime, e.eventTime, MotionEvent.ACTION_DOWN, e.getX(0), e.getY(0), e.metaState)
+                    target.dispatchTouchEvent(down)
+                    down.recycle()
+                    target.dispatchTouchEvent(e)
+                }
+            }
             MotionEvent.ACTION_DOWN -> {
                 // Geschlossen: nur der Griff gehört der Schublade, der Rest dem Touchpad
                 if (progress == 0f && !onGrab(x, y)) return false
@@ -483,6 +519,10 @@ class ColorDrawer(context: Context) : View(context) {
                         tap && onChip(x, y, right) -> pick(Color.WHITE)
                         tap && presetAt(x, y) != null -> pickPreset(presetAt(x, y)!!)
                         tap && toggleAt(x, y) != null -> toggle(toggleAt(x, y)!!)
+                        tap && tab == Tab.SPECTRUM && abs(y - clockRowY) < dp(20f) -> {
+                            AppState.clockInsteadOfEq = !AppState.clockInsteadOfEq
+                            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        }
                         !moved -> if (onGrab(x, y)) animateTo(if (downProgress > 0.5f) 0f else 1f) else animateTo(downProgress)
                         abs(vy) > dp(400f) -> animateTo(if (vy < 0) 1f else 0f)
                         else -> animateTo(if (progress > 0.5f) 1f else 0f)

@@ -12,6 +12,9 @@ import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Shader
+import android.graphics.Typeface
+import android.os.SystemClock
+import android.text.TextUtils
 import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -32,7 +35,8 @@ import kotlin.math.sign
  * die mittlere ist größer und farbig, alle anderen schwarz-weiß. Vertikal
  * (Geste irgendwo auf dem Screen) scrollt die mittlere Spalte zirkulär durch
  * die Varianten; ein Tap auf die mittlere Kachel startet/stoppt den Stream,
- * Gedrückthalten schaltet den Favoriten-Stern um.
+ * Gedrückthalten schaltet den Favoriten-Stern um. Darüber steht der Sendername, darunter
+ * (wenn er läuft) der aktuelle Liedtitel, zu lange Titel als Laufschrift.
  */
 class BoxCarousel(
     context: Context,
@@ -85,6 +89,26 @@ class BoxCarousel(
     private var playing: Variant? = null
     private var playState = RadioPlayer.State.IDLE
 
+    /** Von Icons bzw. Steuerleiste belegter Rand oben/unten (kombinierte Ansicht); Name und Titel bleiben frei davon. */
+    var insetTop = 0f
+        set(value) { field = value; invalidate() }
+    var insetBottom = 0f
+        set(value) { field = value; invalidate() }
+    /** Liedtitel des laufenden Senders und seit wann er angezeigt wird (Start der Laufschrift). */
+    private var streamTitle: String? = null
+    private var titleSince = 0L
+    private val stationPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 26 * density
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.CENTER
+    }
+    private val songPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        alpha = 200
+        textSize = 17 * density
+    }
+
     private enum class Drag { NONE, HORIZONTAL, VERTICAL }
     private var drag = Drag.NONE
     private var downX = 0f
@@ -120,8 +144,17 @@ class BoxCarousel(
     }
 
     fun setPlayback(variant: Variant?, state: RadioPlayer.State) {
+        if (variant != playing) streamTitle = null
         playing = variant
         playState = state
+        invalidate()
+    }
+
+    /** Liedtitel des laufenden Senders (null = keiner). */
+    fun setStreamTitle(title: String?) {
+        if (title == streamTitle) return
+        streamTitle = title
+        titleSince = SystemClock.uptimeMillis()
         invalidate()
     }
 
@@ -166,7 +199,55 @@ class BoxCarousel(
         canvas.drawRect(0f, 0f, width.toFloat(), fadeH, topFade)
         canvas.drawRect(0f, height - fadeH, width.toFloat(), height.toFloat(), bottomFade)
         canvas.restoreToCount(layer)
+        drawHeader(canvas)
         if (playState == RadioPlayer.State.BUFFERING) postInvalidateOnAnimation()
+    }
+
+    /**
+     * Sendername (groß) mittig zwischen oberem Rand und oberem Chevron, Liedtitel mittig zwischen
+     * unterem Chevron und unterem Rand, beide über die Breite der drei mittleren Kacheln.
+     * Der Titel gehört zum laufenden Sender und erscheint nur, wenn dieser in der Mitte steht.
+     */
+    private fun drawHeader(canvas: Canvas) {
+        val v = currentVariant() ?: return
+        val regionW = bigW + 2 * smallW + 2 * gap
+        val left = (width - regionW) / 2
+        // Äußere Enden der Chevrons (siehe drawIndicators)
+        val chevronReach = bigH / 2 + gap * 0.9f + 6 * density
+        val name = if (v.name.equals("Live", ignoreCase = true)) v.station else "${v.station} · ${v.name}"
+        val line1 = TextUtils.ellipsize(name, android.text.TextPaint(stationPaint), regionW, TextUtils.TruncateAt.END).toString()
+        val mid1 = (insetTop + height / 2f - chevronReach) / 2
+        canvas.drawText(line1, width / 2f, mid1 - (stationPaint.ascent() + stationPaint.descent()) / 2, stationPaint)
+
+        val song = streamTitle?.takeIf {
+            v == playing && (playState == RadioPlayer.State.PLAYING || playState == RadioPlayer.State.BUFFERING)
+        } ?: return
+        val pad = 16 * density
+        val textL = left + pad
+        val textR = left + regionW - pad
+        val mid2 = (height / 2f + chevronReach + height - insetBottom) / 2
+        val base2 = mid2 - (songPaint.ascent() + songPaint.descent()) / 2
+        val textW = songPaint.measureText(song)
+        if (textW <= textR - textL) {
+            canvas.drawText(song, width / 2f - textW / 2, base2, songPaint)
+            return
+        }
+        // Laufschrift wie bei den Dateinamen: warten, bis zum Ende laufen, warten, zurückspringen
+        val overflow = textW - (textR - textL)
+        val speed = 35 * density / 1000f // px pro ms
+        val pause = 5000L
+        val scroll = (overflow / speed).toLong()
+        val t = (SystemClock.uptimeMillis() - titleSince) % (pause + scroll + pause)
+        val offset = when {
+            t < pause -> 0f
+            t < pause + scroll -> (t - pause) * speed
+            else -> overflow
+        }
+        canvas.save()
+        canvas.clipRect(textL, base2 + songPaint.ascent(), textR, base2 + songPaint.descent())
+        canvas.drawText(song, textL - offset, base2, songPaint)
+        canvas.restore()
+        postInvalidateOnAnimation()
     }
 
     private fun drawColumn(canvas: Canvas, col: Int, x: Float, cy: Float, scale: Float, t: Float, reveal: Float) {
