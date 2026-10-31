@@ -59,6 +59,9 @@ class BoxCarousel(
     private val leftFade = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
     private val rightFade = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
     private var fadeW = 0f
+    private val topFade = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
+    private val bottomFade = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT) }
+    private var fadeH = 0f
     private val path = Path()
 
     // Maße, berechnet in onSizeChanged
@@ -135,6 +138,10 @@ class BoxCarousel(
         val edge = Color.argb(220, 0, 0, 0)
         leftFade.shader = LinearGradient(0f, 0f, fadeW, 0f, edge, Color.TRANSPARENT, Shader.TileMode.CLAMP)
         rightFade.shader = LinearGradient(w - fadeW, 0f, w.toFloat(), 0f, Color.TRANSPARENT, edge, Shader.TileMode.CLAMP)
+        // Vertikal genauso: vom Rand bis kurz vor die mittlere Kachel (Nachbarzeilen blenden zum Rand aus)
+        fadeH = (h / 2f - bigH / 2 - gap).coerceAtLeast(0f)
+        topFade.shader = LinearGradient(0f, 0f, 0f, fadeH, edge, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        bottomFade.shader = LinearGradient(0f, h - fadeH, 0f, h.toFloat(), Color.TRANSPARENT, edge, Shader.TileMode.CLAMP)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -156,6 +163,8 @@ class BoxCarousel(
         }
         canvas.drawRect(0f, 0f, fadeW, height.toFloat(), leftFade)
         canvas.drawRect(width - fadeW, 0f, width.toFloat(), height.toFloat(), rightFade)
+        canvas.drawRect(0f, 0f, width.toFloat(), fadeH, topFade)
+        canvas.drawRect(0f, height - fadeH, width.toFloat(), height.toFloat(), bottomFade)
         canvas.restoreToCount(layer)
         if (playState == RadioPlayer.State.BUFFERING) postInvalidateOnAnimation()
     }
