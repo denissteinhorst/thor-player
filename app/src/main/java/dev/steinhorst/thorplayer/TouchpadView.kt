@@ -41,6 +41,8 @@ class TouchpadView(context: Context) : View(context) {
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val target: TouchpadTarget? get() = AppState.touchpadTarget
+    /** Bekommt jedes Touch-Ereignis unverändert mit (Flüssigkeits-Effekt). */
+    var onRawTouch: ((MotionEvent) -> Unit)? = null
 
     // --- Gesten ---
 
@@ -118,6 +120,7 @@ class TouchpadView(context: Context) : View(context) {
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        onRawTouch?.invoke(event)
         val t = target ?: return true
         lastX = event.x
         velocity?.addMovement(event)

@@ -16,6 +16,7 @@ class BottomActivity : Activity() {
 
     private val displayManager by lazy { getSystemService(DisplayManager::class.java) }
     private val displayLogListener by lazy { displayChangeListener { Log.i(TAG, "bottom: $it") } }
+    private lateinit var fluid: FluidView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -28,8 +29,14 @@ class BottomActivity : Activity() {
             setBackgroundColor(Color.BLACK)
             // Ein zweiter Finger geht an dieselbe View wie der erste (wichtig fürs Zwei-Finger-Scrollen)
             isMotionEventSplittingEnabled = false
-            // Touchpad liegt unter allem; Fadenkreuz nur im freien Bereich zwischen Buttons und Steuerleiste
-            addView(TouchpadView(context).apply { setPadding(0, dp(88), 0, dp(120)) }, FrameLayout.LayoutParams(-1, -1))
+            // Flüssigkeits-Effekt ganz unten, gespeist vom Touchpad darüber
+            fluid = FluidView(context)
+            addView(fluid, FrameLayout.LayoutParams(-1, -1))
+            // Touchpad liegt unter allen Buttons; Fadenkreuz nur im freien Bereich zwischen Buttons und Steuerleiste
+            addView(TouchpadView(context).apply {
+                setPadding(0, dp(88), 0, dp(120))
+                onRawTouch = fluid::touch
+            }, FrameLayout.LayoutParams(-1, -1))
             addView(FolderIconView(context), FrameLayout.LayoutParams(dp(64), dp(64), Gravity.TOP or Gravity.END).apply {
                 topMargin = dp(12); marginEnd = dp(20)
             })
@@ -43,6 +50,11 @@ class BottomActivity : Activity() {
             addView(ControlsBar(context), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(96), Gravity.BOTTOM).apply {
                 bottomMargin = dp(12)
             })
+            // Farbwahl für den Effekt, unten mittig hochziehbar; liegt über allem
+            addView(ColorDrawer(context).apply {
+                // Vorschau oberhalb der geöffneten Schublade
+                onPick = { fluid.burst(0.3f + Math.random().toFloat() * 0.4f, 0.2f) }
+            }, FrameLayout.LayoutParams(-1, -1))
         })
         displayManager.registerDisplayListener(displayLogListener, null)
         goFullscreen()
@@ -50,11 +62,13 @@ class BottomActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        fluid.onResume()
         Log.i(TAG, "bottom: onResume ${screenInfo()}")
     }
 
     override fun onPause() {
         super.onPause()
+        fluid.onPause()
         Log.i(TAG, "bottom: onPause")
     }
 

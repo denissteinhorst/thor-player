@@ -129,6 +129,19 @@ object AppState {
         get() = audioPrefs?.getBoolean("swapped", false) ?: false
         set(value) { audioPrefs?.edit()?.putBoolean("swapped", value)?.apply() }
 
+    /** Farbe des Flüssigkeits-Effekts: null = Regenbogen (zufällig wechselnd), sonst feste Farbe. */
+    var fluidColor: Int?
+        get() = audioPrefs?.takeIf { it.contains("fluid_color") }?.getInt("fluid_color", 0)
+        set(value) {
+            audioPrefs?.edit()?.apply { if (value == null) remove("fluid_color") else putInt("fluid_color", value) }?.apply()
+        }
+
+    /** Intensität des Flüssigkeits-Effekts (Slider-Stellung): 0 = aus, [DEFAULT_FLUID_INTENSITY] = normal, 1 = doppelt. */
+    var fluidIntensity: Float
+        get() = audioPrefs?.getFloat("fluid_strength", DEFAULT_FLUID_INTENSITY) ?: DEFAULT_FLUID_INTENSITY
+        set(value) { audioPrefs?.edit()?.putFloat("fluid_strength", value)?.apply() }
+    const val DEFAULT_FLUID_INTENSITY = 0.5f
+
     fun addExplorerListener(l: (Boolean) -> Unit) { explorerListeners += l }
     fun removeExplorerListener(l: (Boolean) -> Unit) { explorerListeners -= l }
 
