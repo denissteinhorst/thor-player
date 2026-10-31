@@ -9,6 +9,9 @@ import android.view.WindowInsetsController
 
 const val TAG = "ThorPlayer"
 
+/** Grundhelligkeit aller Icons (inaktiv); aktiv/gedrückt = 255. */
+const val ICON_ALPHA = 140
+
 /** Vollbild ohne System-Bars, Bars per Wisch kurz einblendbar. */
 fun Activity.goFullscreen() {
     window.setDecorFitsSystemWindows(false)

@@ -46,7 +46,7 @@ class GridIconView(context: Context) : View(context) {
         val dot = cell * 0.72f
         val left = (width - size) / 2
         val top = (height - size) / 2
-        paint.alpha = if (AppState.gridOpen) 255 else 140
+        paint.alpha = if (AppState.gridOpen) 255 else ICON_ALPHA
         for (r in 0 until 3) for (c in 0 until 3) {
             val x = left + c * cell + (cell - dot) / 2
             val y = top + r * cell + (cell - dot) / 2
@@ -59,7 +59,7 @@ class GridIconView(context: Context) : View(context) {
         val left = (width - size) / 2
         val top = (height - size) / 2
         val h = size * 0.16f
-        paint.alpha = if (AppState.explorerFavorites) 255 else 140
+        paint.alpha = if (AppState.explorerFavorites) 255 else ICON_ALPHA
         for (i in 0 until 3) {
             val y = top + size * (0.12f + i * 0.38f)
             canvas.drawCircle(left + h / 2, y + h / 2, h / 2, paint)

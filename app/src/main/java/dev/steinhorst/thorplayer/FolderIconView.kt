@@ -77,14 +77,14 @@ class FolderIconView(context: Context) : View(context) {
         paint.style = Paint.Style.STROKE
         if (AppState.explorerOpen) {
             // Radio-Symbol: zurück zum Karussell
-            paint.alpha = 255
+            paint.alpha = ICON_ALPHA
             canvas.drawRoundRect(cx - s, cy - s * 0.45f, cx + s, cy + s * 0.8f, s * 0.15f, s * 0.15f, paint)
             canvas.drawLine(cx - s * 0.5f, cy - s * 0.45f, cx + s * 0.55f, cy - s * 1.0f, paint)
             canvas.drawCircle(cx - s * 0.4f, cy + s * 0.18f, s * 0.3f, paint)
             canvas.drawLine(cx + s * 0.2f, cy, cx + s * 0.65f, cy, paint)
             canvas.drawLine(cx + s * 0.2f, cy + s * 0.35f, cx + s * 0.65f, cy + s * 0.35f, paint)
         } else {
-            paint.alpha = 140
+            paint.alpha = ICON_ALPHA
             path.reset()
             path.moveTo(cx - s, cy - s * 0.7f)
             path.lineTo(cx - s * 0.25f, cy - s * 0.7f)

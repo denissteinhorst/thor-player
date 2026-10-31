@@ -91,7 +91,7 @@ class TransportBar(context: Context, private val modesOnly: Boolean = false) : V
         !enabled -> 50
         i == pressed -> 255
         on -> 255
-        else -> 150
+        else -> ICON_ALPHA
     }
 
     @SuppressLint("ClickableViewAccessibility")

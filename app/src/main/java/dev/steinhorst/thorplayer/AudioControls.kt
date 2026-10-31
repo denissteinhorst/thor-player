@@ -45,13 +45,13 @@ class MuteButton(context: Context) : View(context) {
         val r = minOf(width, height) / 2f - 2 * density
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 2 * density
-        paint.alpha = 140
+        paint.alpha = ICON_ALPHA
         canvas.drawCircle(cx, cy, r, paint)
 
         // Lautsprecher, so groß wie Vor/Zurück; Symbol (Box bis Schallwellen) mittig im Kreis
         val s = 8.5f * density
         val ox = cx - s * 0.15f
-        paint.alpha = if (muted) 140 else 255
+        paint.alpha = ICON_ALPHA // stumm erkennt man am Kreuz
         paint.style = Paint.Style.FILL
         path.reset()
         path.moveTo(ox - s * 0.9f, cy - s * 0.35f)
@@ -103,9 +103,9 @@ class VolumeSlider(context: Context) : View(context) {
         val right = width - thumbR
         val cy = height / 2f
         val x = left + (right - left) * value / max.coerceAtLeast(1)
-        paint.alpha = 60
+        paint.alpha = 45
         canvas.drawRoundRect(left, cy - trackH / 2, right, cy + trackH / 2, trackH, trackH, paint)
-        paint.alpha = if (dimmed) 110 else 255
+        paint.alpha = if (dimmed) 70 else ICON_ALPHA
         canvas.drawRoundRect(left, cy - trackH / 2, x, cy + trackH / 2, trackH, trackH, paint)
         canvas.drawCircle(x, cy, thumbR, paint)
     }
@@ -163,11 +163,11 @@ class OutputButton(context: Context) : View(context) {
         val r = minOf(width, height) / 2f - 2 * density
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = 2 * density
-        paint.alpha = 140
+        paint.alpha = ICON_ALPHA
         canvas.drawCircle(cx, cy, r, paint)
 
         val s = 9 * density // so groß wie Vor/Zurück
-        paint.alpha = 255
+        paint.alpha = ICON_ALPHA
         paint.strokeWidth = 2f * density
         when (kind) {
             OutputKind.SPEAKER -> {
