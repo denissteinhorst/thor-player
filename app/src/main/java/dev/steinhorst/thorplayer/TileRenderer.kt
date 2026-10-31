@@ -42,6 +42,7 @@ class TileRenderer(context: Context) {
     private val logos = Logos(context)
     private val logoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val logoSrc = Rect()
+    private val scrimPaint = Paint()
 
     /**
      * Kachel der Größe [w]×[h], zentriert um (0, 0).
@@ -63,7 +64,16 @@ class TileRenderer(context: Context) {
         val maxText = w * 0.86f
         val logo = logos.forVariant(variant)
         if (logo != null) {
-            drawLogo(canvas, logo, w, h, a, saturation)
+            drawLogo(canvas, logo, w, h, radius, a, saturation)
+            // Variantenname auf dezentem Verlauf, damit er über jedem Logo lesbar bleibt
+            scrimPaint.shader = android.graphics.LinearGradient(
+                0f, h * 0.18f, 0f, h / 2, Color.TRANSPARENT, Color.argb(170, 0, 0, 0), android.graphics.Shader.TileMode.CLAMP,
+            )
+            scrimPaint.alpha = a
+            canvas.save()
+            canvas.clipPath(roundPath(w, h, radius))
+            canvas.drawRect(-w / 2, h * 0.18f, w / 2, h / 2, scrimPaint)
+            canvas.restore()
         } else {
             fitText(namePaint, variant.station, maxText, h * 0.16f)
             namePaint.alpha = a
@@ -88,29 +98,39 @@ class TileRenderer(context: Context) {
         }
     }
 
-    /** Logo auf weißer Platte im oberen/mittleren Kachelbereich, passend eingepasst. */
-    private fun drawLogo(canvas: Canvas, logo: Bitmap, w: Float, h: Float, a: Int, saturation: Float) {
-        val plateW = w * 0.8f
-        val plateH = h * 0.58f
-        val cy = -h * 0.12f
-        rect.set(-plateW / 2, cy - plateH / 2, plateW / 2, cy + plateH / 2)
-        val plateRadius = h * 0.05f
+    /**
+     * Logo füllt die Kachel (Seitenverhältnis bleibt erhalten); freie Ränder bekommen
+     * die Hintergrundfarbe des Logos.
+     */
+    private fun drawLogo(canvas: Canvas, logo: Bitmap, w: Float, h: Float, radius: Float, a: Int, saturation: Float) {
         paint.style = Paint.Style.FILL
-        paint.color = desaturate(Color.WHITE, saturation)
+        paint.color = desaturate(logos.backgroundOf(logo), saturation)
         paint.alpha = a
-        canvas.drawRoundRect(rect, plateRadius, plateRadius, paint)
+        rect.set(-w / 2, -h / 2, w / 2, h / 2)
+        canvas.drawRoundRect(rect, radius, radius, paint)
 
-        val pad = h * 0.04f
-        val scale = minOf((plateW - 2 * pad) / logo.width, (plateH - 2 * pad) / logo.height)
+        val scale = minOf(w / logo.width, h / logo.height)
         val lw = logo.width * scale
         val lh = logo.height * scale
         logoSrc.set(0, 0, logo.width, logo.height)
-        rect.set(-lw / 2, cy - lh / 2, lw / 2, cy + lh / 2)
+        rect.set(-lw / 2, -lh / 2, lw / 2, lh / 2)
         logoPaint.alpha = a
         logoPaint.colorFilter = if (saturation < 1f) {
             android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(saturation) })
         } else null
+        canvas.save()
+        canvas.clipPath(roundPath(w, h, radius))
         canvas.drawBitmap(logo, logoSrc, rect, logoPaint)
+        canvas.restore()
+    }
+
+    private val clipPath = Path()
+
+    /** Abgerundete Kachelform zum Beschneiden. */
+    private fun roundPath(w: Float, h: Float, radius: Float): Path {
+        clipPath.reset()
+        clipPath.addRoundRect(-w / 2, -h / 2, w / 2, h / 2, radius, radius, Path.Direction.CW)
+        return clipPath
     }
 
     /** Play-Button: Dreieck beim Spielen, drehender Bogen beim Puffern, ! bei Fehler. */
