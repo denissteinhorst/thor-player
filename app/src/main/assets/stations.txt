@@ -1,0 +1,348 @@
+# Sender <2+ Leerzeichen/Tab> Variante <2+ Leerzeichen/Tab> Stream-URL
+# Reihenfolge bestimmt die Anordnung: Sender = Spalte, Variante = Zeile.
+Radio Duisburg    Live    https://stream.lokalradio.nrw/444zbw3
+Radio Duisburg    80er    https://stream.lokalradio.nrw/444zh3f
+Radio Duisburg    90er    https://stream.lokalradio.nrw/444zj53
+Radio Duisburg    2000er    https://stream.lokalradio.nrw/4456vg5
+Radio Duisburg    Dance    https://stream.lokalradio.nrw/4456hgh
+Radio Duisburg    DeutschPop    https://stream.lokalradio.nrw/444zntf
+Radio Duisburg    Karneval    https://stream.lokalradio.nrw/44549tb
+Radio Duisburg    Lounge    https://stream.lokalradio.nrw/444zs8k
+Radio Duisburg    Oldie    https://stream.lokalradio.nrw/44547ft
+Radio Duisburg    Rock    https://stream.lokalradio.nrw/444zxzk
+Radio Duisburg    Schlager    https://stream.lokalradio.nrw/44522d3
+Radio Duisburg    Singer-Songwriter    https://stream.lokalradio.nrw/44565gv
+Radio Duisburg    Top 40    https://stream.lokalradio.nrw/44524rk
+Radio Duisburg    Urban    https://stream.lokalradio.nrw/4452753
+Radio Duisburg    Weihnachten    https://stream.lokalradio.nrw/444zpw3
+Radio Duisburg    HipHop    https://stream.lokalradio.nrw/44589s3
+Radio Duisburg    Love    https://stream.lokalradio.nrw/444zvn3
+Radio Duisburg    New Country    https://stream.lokalradio.nrw/4457xsf
+Radio Duisburg    Rock Classic    https://stream.lokalradio.nrw/44577fs
+Radio Duisburg    Sommer    https://stream.lokalradio.nrw/4457kff
+Radio Oberhausen    Live    https://stream.lokalradio.nrw/444zcvj
+Radio Oberhausen    80er    https://stream.lokalradio.nrw/444zj2s
+Radio Oberhausen    90er    https://stream.lokalradio.nrw/444zmf9
+Radio Oberhausen    2000er    https://stream.lokalradio.nrw/4456y68
+Radio Oberhausen    Schlager    https://stream.lokalradio.nrw/44524p9
+Radio Oberhausen    Dance    https://stream.lokalradio.nrw/4456m6m
+Radio Oberhausen    Top 40    https://stream.lokalradio.nrw/445272s
+Radio Oberhausen    Singer-Songwriter    https://stream.lokalradio.nrw/445686y
+Radio Oberhausen    DeutschPop    https://stream.lokalradio.nrw/444zpss
+Radio Oberhausen    Rock    https://stream.lokalradio.nrw/445229s
+Radio Oberhausen    Rock Classic    https://stream.lokalradio.nrw/4457b5w
+Radio Oberhausen    New Country    https://stream.lokalradio.nrw/44582hj
+Radio Oberhausen    Love    https://stream.lokalradio.nrw/444zxx9
+Radio Oberhausen    Oldie    https://stream.lokalradio.nrw/44549r2
+Radio Oberhausen    Lounge    https://stream.lokalradio.nrw/444zvjs
+Radio Oberhausen    HipHop    https://stream.lokalradio.nrw/4458dh6
+Radio Oberhausen    Urban    https://stream.lokalradio.nrw/44529f9
+Radio Oberhausen    Karneval    https://stream.lokalradio.nrw/4454d4j
+Radio Oberhausen    Weihnachten    https://stream.lokalradio.nrw/444zs69
+Radio K.W.    Live    https://stream.lokalradio.nrw/444zcmj
+Radio K.W.    80er    https://stream.lokalradio.nrw/444zhx9
+Radio K.W.    90er    https://stream.lokalradio.nrw/444zm9s
+Radio K.W.    2000er    https://stream.lokalradio.nrw/4456y24
+Radio K.W.    Schlager    https://stream.lokalradio.nrw/44524js
+Radio K.W.    Dance    https://stream.lokalradio.nrw/4456m2g
+Radio K.W.    Top 40    https://stream.lokalradio.nrw/44526x9
+Radio K.W.    Singer-Songwriter    https://stream.lokalradio.nrw/445682t
+Radio K.W.    DeutschPop    https://stream.lokalradio.nrw/444zpp9
+Radio K.W.    Rock    https://stream.lokalradio.nrw/4452269
+Radio K.W.    Rock Classic    https://stream.lokalradio.nrw/44579zr
+Radio K.W.    New Country    https://stream.lokalradio.nrw/44582cd
+Radio K.W.    Love    https://stream.lokalradio.nrw/444zxss
+Radio K.W.    Oldie    https://stream.lokalradio.nrw/44549mj
+Radio K.W.    Lounge    https://stream.lokalradio.nrw/444zvf9
+Radio K.W.    HipHop    https://stream.lokalradio.nrw/4458dc2
+Radio K.W.    Urban    https://stream.lokalradio.nrw/445299s
+Radio K.W.    Karneval    https://stream.lokalradio.nrw/4454cz2
+Radio K.W.    Weihnachten    https://stream.lokalradio.nrw/444zs2s
+Radio Bochum    Live    https://stream.lokalradio.nrw/444zbr2
+Radio Bochum    80er    https://stream.lokalradio.nrw/444zfr2
+Radio Bochum    90er    https://stream.lokalradio.nrw/444zj4j
+Radio Bochum    2000er    https://stream.lokalradio.nrw/4456vfm
+Radio Bochum    Schlager    https://stream.lokalradio.nrw/44522cj
+Radio Bochum    Dance    https://stream.lokalradio.nrw/4456hfy
+Radio Bochum    Top 40    https://stream.lokalradio.nrw/44524r2
+Radio Bochum    Singer-Songwriter    https://stream.lokalradio.nrw/44565gb
+Radio Bochum    DeutschPop    https://stream.lokalradio.nrw/444zmh2
+Radio Bochum    Rock    https://stream.lokalradio.nrw/444zxz2
+Radio Bochum    Rock Classic    https://stream.lokalradio.nrw/44577f8
+Radio Bochum    New Country    https://stream.lokalradio.nrw/4457xrw
+Radio Bochum    Love    https://stream.lokalradio.nrw/444zvmj
+Radio Bochum    Oldie    https://stream.lokalradio.nrw/44547f9
+Radio Bochum    Lounge    https://stream.lokalradio.nrw/444zs82
+Radio Bochum    HipHop    https://stream.lokalradio.nrw/44589rj
+Radio Bochum    Urban    https://stream.lokalradio.nrw/445274j
+Radio Bochum    Karneval    https://stream.lokalradio.nrw/44549ss
+Radio Bochum    Weihnachten    https://stream.lokalradio.nrw/444zpvj
+Radio Emscher Lippe    Live    https://stream.lokalradio.nrw/444zbz2
+Radio Emscher Lippe    80er    https://stream.lokalradio.nrw/444zgh2
+Radio Emscher Lippe    90er    https://stream.lokalradio.nrw/444zjvj
+Radio Emscher Lippe    2000er    https://stream.lokalradio.nrw/4456wbg
+Radio Emscher Lippe    Schlager    https://stream.lokalradio.nrw/445234j
+Radio Emscher Lippe    Dance    https://stream.lokalradio.nrw/4456jbt
+Radio Emscher Lippe    Top 40    https://stream.lokalradio.nrw/44525h2
+Radio Emscher Lippe    Singer-Songwriter    https://stream.lokalradio.nrw/44566c6
+Radio Emscher Lippe    DeutschPop    https://stream.lokalradio.nrw/444zn82
+Radio Emscher Lippe    Rock    https://stream.lokalradio.nrw/444zyr2
+Radio Emscher Lippe    Rock Classic    https://stream.lokalradio.nrw/44578b4
+Radio Emscher Lippe    New Country    https://stream.lokalradio.nrw/4457ynr
+Radio Emscher Lippe    Love    https://stream.lokalradio.nrw/444zwcj
+Radio Emscher Lippe    Oldie    https://stream.lokalradio.nrw/4454869
+Radio Emscher Lippe    Lounge    https://stream.lokalradio.nrw/444zsz2
+Radio Emscher Lippe    HipHop    https://stream.lokalradio.nrw/4458bnd
+Radio Emscher Lippe    Urban    https://stream.lokalradio.nrw/44527vj
+Radio Emscher Lippe    Karneval    https://stream.lokalradio.nrw/4454bjs
+Radio Emscher Lippe    Weihnachten    https://stream.lokalradio.nrw/444zqmj
+Radio MK    Live    https://stream.lokalradio.nrw/445g25v
+Radio MK    80er    https://stream.lokalradio.nrw/444zh4j
+Radio MK    90er    https://stream.lokalradio.nrw/444zkh2
+Radio MK    DeutschPop    https://stream.lokalradio.nrw/444znvj
+Radio MK    Weihnachten    https://stream.lokalradio.nrw/444zr82
+Radio MK    Lounge    https://stream.lokalradio.nrw/444ztmj
+Radio MK    Love    https://stream.lokalradio.nrw/444zwz2
+Radio MK    Rock    https://stream.lokalradio.nrw/444zzcj
+Radio MK    Schlager    https://stream.lokalradio.nrw/44523r2
+Radio MK    Top 40    https://stream.lokalradio.nrw/445264j
+Radio MK    Urban    https://stream.lokalradio.nrw/44528h2
+Radio MK    Oldie    https://stream.lokalradio.nrw/44548ss
+Radio MK    Karneval    https://stream.lokalradio.nrw/4454c69
+Radio Köln    Live    http://mp3.radiokoeln.c.nmdn.net/ps-radiokoeln/livestream.mp3
+Radio Köln    Karneval    http://mp3.100prozentjeck.c.nmdn.net/ps-100prozentjeck_mobile/livestream.mp3
+Radio Köln    Top 40    http://rnrw.cast.addradio.de/rnrw-0185/deintop40/high/stream.mp3
+Radio Köln    Urban    http://rnrw.cast.addradio.de/rnrw-0185/deinurban/high/stream.mp3
+Radio Köln    Lounge    http://rnrw.cast.addradio.de/rnrw-0185/deinlounge/high/stream.mp3
+Radio Köln    Love    http://rnrw.cast.addradio.de/rnrw-0185/deinlove/high/stream.mp3
+Radio Köln    DeutschPop    http://rnrw.cast.addradio.de/rnrw-0185/deindeutschpop/high/stream.mp3
+Radio Köln    Schlager    http://rnrw.cast.addradio.de/rnrw-0185/deinschlager/high/stream.mp3
+Radio Köln    Rock    http://rnrw.cast.addradio.de/rnrw-0185/deinrock/high/stream.mp3
+Radio Köln    80er    http://rnrw.cast.addradio.de/rnrw-0185/dein80er/high/stream.mp3
+Radio Köln    90er    http://rnrw.cast.addradio.de/rnrw-0185/dein90er/high/stream.mp3
+Radio Köln    Oldie    http://rnrw.cast.addradio.de/rnrw-0185/deinoldieradio/mp3/high/stream.mp3
+Radio Köln    Weihnachten    http://rnrw.cast.addradio.de/rnrw-0185/deinevent/high/stream.mp3
+Radio Essen    Live    https://stream.lokalradio.nrw/444zc8k
+Radio RSG    Live    https://stream.lokalradio.nrw/444zdcj
+WDR / 1LIVE    1LIVE    https://wdr-1live-live.icecastssl.wdr.de/wdr/1live/live/mp3/128/stream.mp3
+WDR / 1LIVE    1LIVE DIGGI    https://wdr-1live-diggi.icecastssl.wdr.de/wdr/1live/diggi/mp3/128/stream.mp3
+WDR / 1LIVE    Dance Hits    http://wdr-1live-dancehits.icecast.wdr.de/wdr/1live/dancehits/mp3/128/stream.mp3
+WDR / 1LIVE    Chillout    http://wdr-1live-chillout.icecast.wdr.de/wdr/1live/chillout/mp3/128/stream.mp3
+WDR / 1LIVE    Top Hits    http://wdr-1live-tophits.icecast.wdr.de/wdr/1live/tophits/mp3/128/stream.mp3
+WDR / 1LIVE    Mix der Woche    http://wdr-1live-mixderwoche.icecast.wdr.de/wdr/1live/mixderwoche/mp3/128/stream.mp3
+WDR / 1LIVE    HipHop & RnB    http://wdr-1live-hiphoprnb.icecast.wdr.de/wdr/1live/hiphoprnb/mp3/128/stream.mp3
+WDR / 1LIVE    Rock Hits    http://wdr-1live-rockhits.icecast.wdr.de/wdr/1live/rockhits/mp3/128/stream.mp3
+WDR    WDR 2 Ruhrgebiet    https://wdr-wdr2-ruhrgebiet.icecastssl.wdr.de/wdr/wdr2/ruhrgebiet/mp3/128/stream.mp3
+WDR    WDR 2 Rheinland    https://wdr-wdr2-rheinland.icecastssl.wdr.de/wdr/wdr2/rheinland/mp3/128/stream.mp3
+WDR    WDR 2 Rhein und Ruhr    https://wdr-wdr2-rheinruhr.icecastssl.wdr.de/wdr/wdr2/rheinruhr/mp3/128/stream.mp3
+WDR    WDR 2 Münsterland    https://wdr-wdr2-muensterland.icecastssl.wdr.de/wdr/wdr2/muensterland/mp3/128/stream.mp3
+WDR    WDR 2 Ostwestfalen-Lippe    https://wdr-wdr2-ostwestfalenlippe.icecastssl.wdr.de/wdr/wdr2/ostwestfalenlippe/mp3/128/stream.mp3
+WDR    WDR 2 Bergisches Land    https://wdr-wdr2-bergischesland.icecastssl.wdr.de/wdr/wdr2/bergischesland/mp3/128/stream.mp3
+WDR    WDR 2 Südwestfalen    https://wdr-wdr2-suedwestfalen.icecastssl.wdr.de/wdr/wdr2/suedwestfalen/mp3/128/stream.mp3
+WDR    WDR 2 Aachen    https://wdr-wdr2-aachenundregion.icecastssl.wdr.de/wdr/wdr2/aachenundregion/mp3/128/stream.mp3
+WDR    WDR 3    https://wdr-wdr3-live.icecastssl.wdr.de/wdr/wdr3/live/mp3/128/stream.mp3
+WDR    WDR 4    https://wdr-wdr4-live.icecastssl.wdr.de/wdr/wdr4/live/mp3/128/stream.mp3
+WDR    WDR 5    https://wdr-wdr5-live.icecastssl.wdr.de/wdr/wdr5/live/mp3/128/stream.mp3
+WDR    COSMO    https://wdr-cosmo-live.icecastssl.wdr.de/wdr/cosmo/live/mp3/128/stream.mp3
+WDR    COSMO Afrobeats    https://wdr-cosmo-afrobeat.icecastssl.wdr.de/wdr/cosmo/afrobeat/mp3/128/stream.mp3
+WDR    COSMO Chill    https://wdr-cosmo-chillout.icecastssl.wdr.de/wdr/cosmo/chillout/mp3/128/stream.mp3
+WDR    COSMO Dance    https://wdr-cosmo-dance.icecastssl.wdr.de/wdr/cosmo/dance/mp3/128/stream.mp3
+WDR    COSMO Vintage    https://wdr-cosmo-special.icecastssl.wdr.de/wdr/cosmo/special/mp3/128/stream.mp3
+WDR    COSMO fem:power    https://wdr-cosmo-trap.icecastssl.wdr.de/wdr/cosmo/trap/mp3/128/stream.mp3
+WDR    COSMO Italia    https://wdr-cosmo-italia.cast.addradio.de/wdr/cosmo/italia/mp3/high
+WDR    COSMO Konzerte    https://wdr-cosmo-coslive.icecastssl.wdr.de/wdr/cosmo/coslive/mp3/128/stream.mp3
+WDR    Neu in COSMO    https://wdr-cosmo-neuincosmo.icecastssl.wdr.de/wdr/cosmo/neuincosmo/mp3/128/stream.mp3
+WDR    Die Maus    https://wdr-diemaus-live.icecastssl.wdr.de/wdr/diemaus/live/mp3/128/stream.mp3
+WDR    WDR Event    https://wdr-wdr-event.icecastssl.wdr.de/wdr/wdr/event/mp3/128/stream.mp3
+ANTENNE BAYERN    Live    https://stream.antenne.de/antenne/stream/mp3
+ANTENNE BAYERN    2000er Hits    https://stream.antenne.de/2000er-hits/stream/mp3
+ANTENNE BAYERN    2010er Hits    https://stream.antenne.de/2010er-hits/stream/mp3
+ANTENNE BAYERN    70er Hits    https://stream.antenne.de/70er-hits/stream/mp3
+ANTENNE BAYERN    70er Rock    https://stream.antenne.de/antenne-bayern-70er-rock/stream/mp3
+ANTENNE BAYERN    OLDIE ANTENNE    https://stream.antenne.de/oldie-antenne/stream/mp3
+ANTENNE BAYERN    80er Disco    https://stream.antenne.de/antenne-bayern-80er-disco-hits/stream/mp3
+ANTENNE BAYERN    80er Hits    https://stream.antenne.de/80er-kulthits/stream/mp3
+ANTENNE BAYERN    80er Party    https://stream.antenne.de/antenne-bayern-80er-party/stream/mp3
+ANTENNE BAYERN    80er Rock    https://stream.antenne.de/antenne-bayern-80er-rock/stream/mp3
+ANTENNE BAYERN    90er Eurodance    https://stream.antenne.de/antenne-bayern-90er-eurodance/stream/mp3
+ANTENNE BAYERN    90er Hits    https://stream.antenne.de/90er-hits/stream/mp3
+ANTENNE BAYERN    90er Party    https://stream.antenne.de/antenne-bayern-90er-party/stream/mp3
+ANTENNE BAYERN    90er Rock    https://stream.antenne.de/antenne-bayern-90er-rock/stream/mp3
+ANTENNE BAYERN    Après Ski    https://stream.antenne.de/apres-ski/stream/mp3
+ANTENNE BAYERN    Bayerische Weihnacht    https://stream.antenne.de/bayerische-weihnacht/stream/mp3
+ANTENNE BAYERN    Bayern Sound    https://stream.antenne.de/bayern-sound/stream/mp3
+ANTENNE BAYERN    Black Music    https://stream.antenne.de/black-beatz/stream/mp3
+ANTENNE BAYERN    Chillout    https://stream.antenne.de/chillout/stream/mp3
+ANTENNE BAYERN    Chillout Bayern    https://stream.antenne.de/chillout-antenne-bayern/stream/mp3
+ANTENNE BAYERN    Country    https://stream.antenne.de/country-antenne/stream/mp3
+ANTENNE BAYERN    Classic Rock    https://stream.antenne.de/classic-rock-live/stream/mp3
+ANTENNE BAYERN    Coffee Music    https://stream.antenne.de/coffee/stream/mp3
+ANTENNE BAYERN    Dance XXL    https://stream.antenne.de/dance-xxl/stream/mp3
+ANTENNE BAYERN    Deutsch Pop    https://stream.antenne.de/deutsch-pop/stream/mp3
+ANTENNE BAYERN    Faschings Hits    https://stream.antenne.de/faschings-hits/stream/mp3
+ANTENNE BAYERN    Fresh    https://stream.antenne.de/fresh/stream/mp3
+ANTENNE BAYERN    Frühlings Hits    https://stream.antenne.de/fruehlings-hits/stream/mp3
+ANTENNE BAYERN    Greatest Hits    https://stream.antenne.de/greatest-hits/stream/mp3
+ANTENNE BAYERN    Grill Hits    https://stream.antenne.de/event/stream/mp3
+ANTENNE BAYERN    Halli Galli Gaudi    https://stream.antenne.de/halli-galli-gaudi/stream/mp3
+ANTENNE BAYERN    Happy Hits    https://stream.antenne.de/happy-hits/stream/mp3
+ANTENNE BAYERN    Herbst Hits    https://stream.antenne.de/herbst-hits/stream/mp3
+ANTENNE BAYERN    Hits für Kids    https://stream.antenne.de/hits-fuer-kids/stream/mp3
+ANTENNE BAYERN    In the Mix    https://stream.antenne.de/in-the-mix/stream/mp3
+ANTENNE BAYERN    Italo Hits    https://stream.antenne.de/antenne-bayern-italo-hits/stream/mp3
+ANTENNE BAYERN    Lounge    https://stream.antenne.de/lounge/stream/mp3
+ANTENNE BAYERN    Lovesongs    https://stream.antenne.de/lovesongs/stream/mp3
+ANTENNE BAYERN    Mallorca Party    https://stream.antenne.de/mallorca-party/stream/mp3
+ANTENNE BAYERN    NDW    https://stream.antenne.de/antenne-bayern-ndw/stream/mp3
+ANTENNE BAYERN    Nur die Musik    https://stream.antenne.de/nur-die-musik/stream/mp3
+ANTENNE BAYERN    Oktoberfest Hits    https://stream.antenne.de/oktoberfest-hits/stream/mp3
+ANTENNE BAYERN    Party Hits    https://stream.antenne.de/party-hits/stream/mp3
+ANTENNE BAYERN    Pop XXL    https://stream.antenne.de/pop-xxl/stream/mp3
+ANTENNE BAYERN    Relax    https://stream.antenne.de/relax/stream/mp3
+ANTENNE BAYERN    Schlagersahne    https://stream.antenne.de/das-schlager-karussell/stream/mp3
+ANTENNE BAYERN    Sommer Hits    https://stream.antenne.de/sommer-hits/stream/mp3
+ANTENNE BAYERN    Top 1000    https://stream.antenne.de/top-1000/stream/mp3
+ANTENNE BAYERN    Top 40    https://stream.antenne.de/top-40/stream/mp3
+ANTENNE BAYERN    Weihnachts-Classics    https://stream.antenne.de/oldie-antenne-event/stream/mp3
+ANTENNE BAYERN    Weihnachtshits    https://stream.antenne.de/weihnachts-hits/stream/mp3
+ANTENNE BAYERN    Workout Mix    https://stream.antenne.de/workout-hits/stream/mp3
+ROCK ANTENNE    Live    https://stream.rockantenne.de/rockantenne/stream/mp3
+ROCK ANTENNE    70er Rock    https://stream.rockantenne.de/70er-rock/stream/mp3
+ROCK ANTENNE    80er Rock    https://stream.rockantenne.de/80er-rock/stream/mp3
+ROCK ANTENNE    90er Rock    https://stream.rockantenne.de/90er-rock/stream/mp3
+ROCK ANTENNE    Alternative    https://stream.rockantenne.de/alternative/stream/mp3
+ROCK ANTENNE    Biker Rock    https://stream.rockantenne.de/biker-rock/stream/mp3
+ROCK ANTENNE    Blues Rock    https://stream.rockantenne.de/blues-rock/stream/mp3
+ROCK ANTENNE    Classic Rock    https://stream.rockantenne.de/classic-perlen/stream/mp3
+ROCK ANTENNE    Coversongs    https://stream.rockantenne.de/coversongs/stream/mp3
+ROCK ANTENNE    Deutschrock    https://stream.rockantenne.de/deutschrock/stream/mp3
+ROCK ANTENNE    Gothic    https://stream.rockantenne.de/gothic/stream/mp3
+ROCK ANTENNE    Grunge    https://stream.rockantenne.de/grunge/stream/mp3
+ROCK ANTENNE    Hair Metal    https://stream.rockantenne.de/hair-metal/stream/mp3
+ROCK ANTENNE    Hard Rock    https://stream.rockantenne.de/rock-antenne-hard-rock/stream/mp3
+ROCK ANTENNE    Heavy Metal    https://stream.rockantenne.de/heavy-metal/stream/mp3
+ROCK ANTENNE    Indie    https://stream.rockantenne.de/indie/stream/mp3
+ROCK ANTENNE    Lagerfeuer Rock    https://stream.rockantenne.de/lagerfeuer-rock/stream/mp3
+ROCK ANTENNE    Live Rock    https://stream.rockantenne.de/live-rock/stream/mp3
+ROCK ANTENNE    Melodic Rock    https://stream.rockantenne.de/melodic-rock/stream/mp3
+ROCK ANTENNE    Modern Metal    https://stream.rockantenne.de/modern-metal/stream/mp3
+ROCK ANTENNE    Modern Rock    https://stream.rockantenne.de/modern-rock/stream/mp3
+ROCK ANTENNE    Munich City Nights    https://stream.rockantenne.de/munich-city-nights/stream/mp3
+ROCK ANTENNE    Party Rock    https://stream.rockantenne.de/rock-antenne-party-rock/stream/mp3
+ROCK ANTENNE    Punk Rock    https://stream.rockantenne.de/punkrock/stream/mp3
+ROCK ANTENNE    Bayern    https://stream.rockantenne.de/rockantenne-bayern/stream/mp3
+ROCK ANTENNE    Hamburg    https://stream.rockantenne.de/rockantenne-hamburg/stream/mp3
+ROCK ANTENNE    NRW    https://stream.rockantenne.de/rockantenne-nrw/stream/mp3
+ROCK ANTENNE    Österreich    https://stream.rockantenne.de/rockantenne-oesterreich/stream/mp3
+ROCK ANTENNE    Rock 'n' Roll    https://stream.rockantenne.de/rockandroll/stream/mp3
+ROCK ANTENNE    Rockabilly    https://stream.rockantenne.de/rockabilly/stream/mp3
+ROCK ANTENNE    Soft Rock    https://stream.rockantenne.de/soft-rock/stream/mp3
+ROCK ANTENNE    Sound of Summer    https://stream.rockantenne.de/sound-of-summer/stream/mp3
+ROCK ANTENNE    Symphonic Rock    https://stream.rockantenne.de/symphonic-rock/stream/mp3
+ROCK ANTENNE    Xmas Rock    https://stream.rockantenne.de/xmas-rock/stream/mp3
+ROCK ANTENNE    Young & Home Stars    https://stream.rockantenne.de/young-stars/stream/mp3
+sunshine live    Live    https://stream.sunshine-live.de/live/mp3-192/stream.sunshine-live.de/
+sunshine live    80er    https://stream.sunshine-live.de/80er/mp3-192/stream.sunshine-live.de/
+sunshine live    90er    https://stream.sunshine-live.de/90er/mp3-192/stream.sunshine-live.de/
+sunshine live    2000er    https://stream.sunshine-live.de/2000er/mp3-192/stream.sunshine-live.de/
+sunshine live    2010er    https://stream.sunshine-live.de/2010er/mp3-192/stream.sunshine-live.de/
+sunshine live    90s Anthems    https://stream.sunshine-live.de/sp5/mp3-192/stream.sunshine-live.de/
+sunshine live    Afterhour    https://stream.sunshine-live.de/sp7/mp3-192/stream.sunshine-live.de/
+sunshine live    Blue    https://stream.sunshine-live.de/Blue/mp3-192/stream.sunshine-live.de/
+sunshine live    Bounce    https://stream.sunshine-live.de/bounce/mp3-192/stream.sunshine-live.de/
+sunshine live    Calm Flow    https://stream.sunshine-live.de/calmflow/mp3-192/stream.sunshine-live.de/
+sunshine live    Charts    https://stream.sunshine-live.de/charts/mp3-192/stream.sunshine-live.de/
+sunshine live    Classics    https://stream.sunshine-live.de/classics/mp3-192/stream.sunshine-live.de/
+sunshine live    Drum & Bass    https://stream.sunshine-live.de/dnb/mp3-192/stream.sunshine-live.de/
+sunshine live    EDM    https://stream.sunshine-live.de/edm/mp3-192/stream.sunshine-live.de/
+sunshine live    Électrique Café    https://stream.sunshine-live.de/electriquecafe/mp3-192/stream.sunshine-live.de/
+sunshine live    Eurodance    https://stream.sunshine-live.de/eurodance/mp3-192/stream.sunshine-live.de/
+sunshine live    Festival    https://stream.sunshine-live.de/festival/mp3-192/stream.sunshine-live.de/
+sunshine live    Focus    https://stream.sunshine-live.de/focus/mp3-192/stream.sunshine-live.de/
+sunshine live    Hardcore    https://stream.sunshine-live.de/Hardcore/mp3-192/stream.sunshine-live.de/
+sunshine live    Hardtechno    https://stream.sunshine-live.de/Hardtechno/mp3-192/stream.sunshine-live.de/
+sunshine live    Ibiza    https://stream.sunshine-live.de/ibiza/mp3-192/stream.sunshine-live.de/
+sunshine live    Lounge    https://stream.sunshine-live.de/lounge/mp3-192/stream.sunshine-live.de/
+sunshine live    Melodic Techno    https://stream.sunshine-live.de/melodic-techno/mp3-192/stream.sunshine-live.de/
+sunshine live    Mix Mission    https://stream.sunshine-live.de/mixmission/mp3-192/stream.sunshine-live.de/
+sunshine live    New Hits    https://stream.sunshine-live.de/newhits/mp3-192/stream.sunshine-live.de/
+sunshine live    Schranz    https://stream.sunshine-live.de/schranz/mp3-192/stream.sunshine-live.de/
+sunshine live    Techno    https://stream.sunshine-live.de/techno/mp3-192/stream.sunshine-live.de/
+sunshine live    Women of Techno    https://stream.sunshine-live.de/technoqueens/mp3-192/stream.sunshine-live.de/
+sunshine live    Tropical House    https://stream.sunshine-live.de/tropicalhouse/mp3-192/stream.sunshine-live.de/
+sunshine live    Winter Chill    https://stream.sunshine-live.de/winterchill/mp3-192/stream.sunshine-live.de/
+sunshine live    Workout    https://stream.sunshine-live.de/workout/mp3-192/stream.sunshine-live.de/
+sunshine live    Xmas Beats    https://stream.sunshine-live.de/xmasbeats/mp3-192/stream.sunshine-live.de/
+We aRe oNe    TechnoBase.FM    https://listen.technobase.fm/tunein-mp3
+We aRe oNe    HouseTime.FM    https://listen.housetime.fm/tunein-mp3
+We aRe oNe    HardBase.FM    https://listen.hardbase.fm/tunein-mp3
+We aRe oNe    TranceBase.FM    https://listen.trancebase.fm/tunein-mp3
+Radio Hamburg    Live    https://stream.radiohamburg.de/live/mp3-192/linkradiohamburg/
+Radio Hamburg    Neue Musik    https://stream.radiohamburg.de/neuemusik/mp3-192/linkradiohamburg/
+Radio Hamburg    Weihnachtshits    https://stream.radiohamburg.de/christmas/mp3-192/linkradiohamburg/
+Radio Hamburg    Top 800    https://stream.radiohamburg.de/top800/mp3-192/linkradiohamburg/
+Radio Hamburg    CARAVAN.fm    https://stream.radiohamburg.de/caravanfm/mp3-192/linkradiohamburg/
+HIT RADIO FFH    Live    http://mp3.ffh.de/radioffh/hqlivestream.mp3
+HIT RADIO FFH    FFH+ Deutsch    http://mp3.ffh.de/ffhplus/hqdeutsch.mp3
+HIT RADIO FFH    FFH+ 80er    http://mp3.ffh.de/ffhplus/hq80er.mp3
+HIT RADIO FFH    FFH+ 90er    http://mp3.ffh.de/ffhplus/hq90er.mp3
+HIT RADIO FFH    FFH+ Charts    http://mp3.ffh.de/ffhplus/hqcharts.mp3
+HIT RADIO FFH    FFH+ Rock    http://mp3.ffh.de/ffhplus/hqrock.mp3
+HIT RADIO FFH    FFH+ Weihnachten    http://mp3.ffh.de/ffhplus/hqxmas.mp3
+HIT RADIO FFH    FFH Relax    http://mp3.ffh.de/ffhchannels/hqrelax.mp3
+HIT RADIO FFH    Weihnachtsradio    http://mp3.ffh.de/ffhchannels/hqxmas.mp3
+HIT RADIO FFH    Weihnachtsklassiker    http://mp3.ffh.de/ffhchannels/hqxmasclassics.mp3
+HIT RADIO FFH    Top 40    http://mp3.ffh.de/ffhchannels/hqtop40.mp3
+HIT RADIO FFH    Leider Geil    http://mp3.ffh.de/ffhchannels/hqvoting.mp3
+HIT RADIO FFH    Die 80er    http://mp3.ffh.de/ffhchannels/hq80er.mp3
+HIT RADIO FFH    Just 90s    http://mp3.ffh.de/ffhchannels/hq90er.mp3
+HIT RADIO FFH    Die 2000er    http://mp3.ffh.de/ffhchannels/hq2000er.mp3
+HIT RADIO FFH    Die 2010er    http://mp3.ffh.de/ffhchannels/hq2010er.mp3
+HIT RADIO FFH    Best of 2026    http://mp3.ffh.de/ffhchannels/hqbestof.mp3
+HIT RADIO FFH    Lounge    http://mp3.ffh.de/ffhchannels/hqlounge.mp3
+HIT RADIO FFH    Wohlfühlzeit    http://mp3.ffh.de/ffhchannels/hqmeditation.mp3
+HIT RADIO FFH    Country Radio    http://mp3.ffh.de/ffhchannels/hqcountry.mp3
+HIT RADIO FFH    Happy Hits    http://mp3.ffh.de/ffhchannels/hqhappyhits.mp3
+HIT RADIO FFH    Top 1000    http://mp3.ffh.de/ffhchannels/hqtop1000.mp3
+HIT RADIO FFH    Oldies    http://mp3.ffh.de/ffhchannels/hqoldies.mp3
+HIT RADIO FFH    Just White    http://mp3.ffh.de/ffhchannels/hqjustwhite.mp3
+HIT RADIO FFH    Radio Schlagerherz    http://mp3.ffh.de/ffhchannels/hqschlagerherz.mp3
+HIT RADIO FFH    Schlagerkult    http://mp3.ffh.de/ffhchannels/hqschlager.mp3
+HIT RADIO FFH    Deutsch Pur    http://mp3.ffh.de/ffhchannels/hqdeutsch.mp3
+HIT RADIO FFH    Brandneu    http://mp3.ffh.de/ffhchannels/hqbrandneu.mp3
+RPR1.    Live    https://stream.rpr1.de/webradio/mp3-128/private
+RPR1.    Rhein-Neckar    https://stream.rpr1.de/ludwigshafen/mp3-128/privat
+RPR1.    Pfalz    https://stream.rpr1.de/kaiserslautern/mp3-128/privat
+RPR1.    Mainz    https://stream.rpr1.de/mainz/mp3-128/private
+RPR1.    Trier    https://stream.rpr1.de/trier/mp3-128/private
+RPR1.    Koblenz    https://stream.rpr1.de/koblenz/mp3-128/private
+RPR1.    Köln/Bonn    https://stream.rpr1.de/koeln/mp3-128/private
+RADIO BOB!    National    https://streams.radiobob.de/bob-national/mp3-192/streams.radiobob.de/
+RADIO BOB!    NRW    https://streams.radiobob.de/live-nrw-mitte/mp3-192/streams.radiobob.de/
+RADIO BOB!    80er Rock    https://streams.radiobob.de/bob-80srock/mp3-192/streams.radiobob.de/
+RADIO BOB!    90er Rock    https://streams.radiobob.de/bob-90srock/mp3-192/streams.radiobob.de/
+RADIO BOB!    2000er Rock    https://streams.radiobob.de/2000er/mp3-192/streams.radiobob.de/
+RADIO BOB!    70er Rock    https://streams.radiobob.de/70errock/mp3-192/streams.radiobob.de/
+RADIO BOB!    Classic Rock    https://streams.radiobob.de/bob-classicrock/mp3-192/streams.radiobob.de/
+RADIO BOB!    Alternative    https://streams.radiobob.de/bob-alternative/mp3-192/streams.radiobob.de/
+RADIO BOB!    Best of Rock    https://streams.radiobob.de/bob-bestofrock/mp3-192/streams.radiobob.de/
+RADIO BOB!    Metal    https://streams.radiobob.de/bob-metal/mp3-192/streams.radiobob.de/
+RADIO BOB!    Hardrock    https://streams.radiobob.de/bob-hardrock/mp3-192/streams.radiobob.de/
+RADIO BOB!    Deutschrock    https://streams.radiobob.de/bob-deutsch/mp3-192/streams.radiobob.de/
+RADIO BOB!    Punk    https://streams.radiobob.de/bob-punk/mp3-192/streams.radiobob.de/
+RADIO BOB!    Grunge    https://streams.radiobob.de/bob-grunge/mp3-192/streams.radiobob.de/
+RADIO BOB!    Wacken    https://streams.radiobob.de/bob-wacken/mp3-192/streams.radiobob.de/
+RADIO BOB!    Rock Hits    https://streams.radiobob.de/bob-rockhits/mp3-192/streams.radiobob.de/
+RADIO BOB!    Kuschelrock    https://streams.radiobob.de/bob-kuschelrock/mp3-192/streams.radiobob.de/
+RADIO BOB!    Metallica    https://streams.radiobob.de/metallica/mp3-192/streams.radiobob.de/
+RADIO BOB!    Queen    https://streams.radiobob.de/bob-queen/mp3-192/streams.radiobob.de/
+RADIO BOB!    Rockparty    https://streams.radiobob.de/rockparty/mp3-192/streams.radiobob.de/
+RADIO BOB!    Hair Metal    https://streams.radiobob.de/hairmetal/mp3-192/streams.radiobob.de/
+RADIO BOB!    Power Metal    https://streams.radiobob.de/powermetal/mp3-192/streams.radiobob.de/
+RADIO BOB!    Mittelalter    https://streams.radiobob.de/mittelalter/mp3-192/streams.radiobob.de/
+RADIO BOB!    Gothic    https://streams.radiobob.de/gothic/mp3-192/streams.radiobob.de/
+RADIO BOB!    Southern Rock    https://streams.radiobob.de/southernrock/mp3-192/streams.radiobob.de/
+RADIO BOB!    Metalcore    https://streams.radiobob.de/metalcore/mp3-192/streams.radiobob.de/
+Bayerischer Rundfunk    Bayern 1 Oberbayern    https://dispatcher.rndfnk.com/br/br1/obb/mp3/mid
+Bayerischer Rundfunk    Bayern 3    https://dispatcher.rndfnk.com/br/br3/live/mp3/mid
+Weitere    Simulator Radio    https://simulatorradio.stream/stream.mp3
