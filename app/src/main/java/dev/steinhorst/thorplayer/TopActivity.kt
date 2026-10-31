@@ -1,0 +1,447 @@
+package dev.steinhorst.thorplayer
+
+import android.app.Activity
+import android.app.ActivityOptions
+import android.content.Intent
+import android.content.res.Configuration
+import android.hardware.display.DisplayManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.util.Log
+import android.view.Display
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.widget.FrameLayout
+
+class TopActivity : Activity(), TouchpadTarget {
+
+    private val displayManager by lazy { getSystemService(DisplayManager::class.java) }
+    private val player by lazy { RadioPlayer(this) }
+    private lateinit var carousel: BoxCarousel
+    private lateinit var grid: FavoritesGrid
+    private lateinit var root: FrameLayout
+    private lateinit var explorer: ExplorerView
+    private lateinit var folderIcon: FolderIconView
+    private lateinit var gridIcon: GridIconView
+    private lateinit var controls: ControlsBar
+    private lateinit var transport: TransportBar
+    private val displayLogListener by lazy { displayChangeListener { Log.i(TAG, "top: $it") } }
+
+    /** Explorer anstelle des Karussells ein-/ausblenden. */
+    private val explorerListener: (Boolean) -> Unit = { open ->
+        explorer.setFavoritesMode(AppState.explorerFavorites)
+        if (open != (explorer.visibility == View.VISIBLE)) fade(explorer, open)
+    }
+    private val rootListener: (Uri?) -> Unit = { explorer.setRoot(it) }
+
+    /** Favoriten-Grid über dem Karussell ein-/ausblenden. */
+    private val gridListener: (Boolean) -> Unit = { open ->
+        if (open) grid.reload()
+        fade(grid, open)
+    }
+
+    private fun fade(view: View, show: Boolean) {
+        view.animate().cancel()
+        if (show) {
+            view.alpha = 0f
+            view.visibility = View.VISIBLE
+            view.animate().alpha(1f).setDuration(200).start()
+        } else {
+            view.animate().alpha(0f).setDuration(200).withEndAction { view.visibility = View.GONE }.start()
+            carousel.requestFocus()
+        }
+    }
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {
+            Log.i(TAG, "top: display added $displayId")
+            if (!isSwapped(true)) launchBottom()
+        }
+        override fun onDisplayRemoved(displayId: Int) = Log.i(TAG, "top: display removed $displayId").let {}
+        override fun onDisplayChanged(displayId: Int) {}
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Log.i(TAG, "top: onCreate on display ${display?.displayId}")
+        AppState.init(this)
+        AppState.player = player
+        AppState.touchpadTarget = this
+        AppState.keyHandler = ::handleKey
+        AppState.revealPlaying = { explorer.revealPlaying() }
+        val stations = loadStations(this)
+        carousel = BoxCarousel(this, stations).apply { setBackgroundColor(Color.BLACK) }
+        carousel.onTileTap = { player.toggle(it) }
+        grid = FavoritesGrid(this, stations).apply {
+            setBackgroundColor(Color.BLACK)
+            visibility = View.GONE
+        }
+        grid.onSelect = { variant ->
+            player.play(variant)
+            AppState.setGridOpen(false)
+            carousel.scrollTo(variant)
+        }
+        explorer = ExplorerView(this, player).apply {
+            visibility = View.GONE
+            setRoot(AppState.musicRoot)
+        }
+        player.listener = { variant, state ->
+            carousel.setPlayback(variant, state)
+            grid.setPlayback(variant, state)
+        }
+        player.trackListener = { track, state ->
+            explorer.setPlaying(track?.uri, state)
+            if (track != null && state == RadioPlayer.State.BUFFERING) AppState.rememberTrack(track.uri)
+        }
+        player.onRadioStep = { delta -> carousel.step(delta)?.let(player::play) }
+        player.visibleTracks = { explorer.visibleTracks() }
+        transport = TransportBar(this)
+        folderIcon = FolderIconView(this)
+        gridIcon = GridIconView(this)
+        controls = ControlsBar(this)
+        root = FrameLayout(this).apply {
+            addView(carousel, FrameLayout.LayoutParams(-1, -1))
+            addView(grid, FrameLayout.LayoutParams(-1, -1))
+            addView(explorer, FrameLayout.LayoutParams(-1, -1))
+        }
+        setContentView(root)
+        applyLayout()
+        displayManager.registerDisplayListener(displayLogListener, null)
+        AppState.addExplorerListener(explorerListener)
+        AppState.addRootListener(rootListener)
+        AppState.restoreExplorer()
+        restoreLastTrack()
+        AppState.addGridListener(gridListener)
+        goFullscreen()
+        displayManager.registerDisplayListener(displayListener, null)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Log.i(TAG, "top: onResume ${screenInfo()}")
+        if (!isSwapped(true)) launchBottom()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        player.saveResume()
+        Log.i(TAG, "top: onPause")
+    }
+
+    override fun onDestroy() {
+        displayManager.unregisterDisplayListener(displayListener)
+        displayManager.unregisterDisplayListener(displayLogListener)
+        AppState.removeGridListener(gridListener)
+        AppState.removeExplorerListener(explorerListener)
+        AppState.removeRootListener(rootListener)
+        AppState.setGridOpen(false)
+        player.release()
+        AppState.player = null
+        if (AppState.touchpadTarget === this) AppState.touchpadTarget = null
+        AppState.keyHandler = null
+        AppState.revealPlaying = null
+        Log.i(TAG, "top: onDestroy")
+        super.onDestroy()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val swapped = isSwapped(true)
+        Log.i(TAG, "top: config changed -> ${screenInfo()} swapped=$swapped")
+        applyLayout()
+        // Zurückgetauscht: Steuerung wieder auf den zweiten Bildschirm
+        if (!swapped) launchBottom()
+    }
+
+    /**
+     * Getauscht: Ein-Bildschirm-Modus, Grid-Icon und Steuerleiste kommen mit aufs Karussell
+     * (die BottomActivity beendet sich selbst). Sonst liegen beide auf dem zweiten Bildschirm.
+     */
+    private fun applyLayout() {
+        val combined = isSwapped(true)
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        if (combined && gridIcon.parent == null) {
+            root.addView(folderIcon, FrameLayout.LayoutParams(dp(64), dp(64), Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(12); marginEnd = dp(20)
+            })
+            root.addView(gridIcon, FrameLayout.LayoutParams(dp(64), dp(64), Gravity.TOP or Gravity.START).apply {
+                topMargin = dp(12); marginStart = dp(20)
+            })
+            root.addView(transport, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, dp(64), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = dp(12)
+            })
+            root.addView(controls, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(96), Gravity.BOTTOM).apply {
+                bottomMargin = dp(12)
+            })
+        } else if (!combined && gridIcon.parent != null) {
+            root.removeView(folderIcon)
+            root.removeView(gridIcon)
+            root.removeView(transport)
+            root.removeView(controls)
+        }
+        // Fokus-Markierung nur, wenn das Touchpad unten existiert
+        explorer.focusByDefault = !combined
+        grid.focusByDefault = !combined
+        // Grid und Explorer lassen im kombinierten Modus Platz für Icons und Steuerleiste
+        for (panel in listOf(grid, explorer)) {
+            panel.layoutParams = (panel.layoutParams as FrameLayout.LayoutParams).apply {
+                topMargin = if (combined) dp(88) else 0
+                bottomMargin = if (combined) dp(120) else 0
+            }
+        }
+        AppState.lastSwapped = combined
+        Log.i(TAG, "top: layout ${if (combined) "combined (single screen)" else "dual screen"}")
+    }
+
+    /** Zuletzt gespielten lokalen Titel pausiert bereitstellen, Warteschlange = sein Ordner bzw. die Lieblingstitel. */
+    private fun restoreLastTrack() {
+        val (track, pos) = AppState.loadResume() ?: return
+        val tree = AppState.musicRoot ?: return
+        Thread {
+            val queue = if (AppState.resumeFromFavorites) AppState.trackFavorites()
+                else MusicLibrary.list(this, tree, track.docId.substringBeforeLast('/')).filter { !it.isDir }
+            runOnUiThread {
+                if (player.current == null && player.currentTrack == null) player.restoreLocal(track, queue, pos)
+            }
+        }.start()
+    }
+
+    // --- Touchpad (unterer Bildschirm): steuert Explorer bzw. Karussell ---
+
+    private val padExplorer get() = AppState.explorerOpen
+    private val padGrid get() = AppState.gridOpen
+
+    // Ein Finger: Karussell/Grid in alle Richtungen; im Explorer ohne Wirkung (dort zwei Finger)
+    override fun padDragStart(horizontal: Boolean) = when {
+        padExplorer -> Unit
+        padGrid -> grid.focusDragStart()
+        else -> carousel.extDragStart(horizontal)
+    }
+
+    override fun padDrag(dx: Float, dy: Float) = when {
+        padExplorer -> Unit
+        padGrid -> grid.focusDrag(dx, dy)
+        else -> carousel.extDrag(dx, dy)
+    }
+
+    override fun padRelease(vx: Float, vy: Float) = when {
+        padExplorer || padGrid -> Unit
+        else -> carousel.extRelease(vx, vy)
+    }
+
+    // Zwei Finger hoch/runter: überall vertikal scrollen
+    override fun padScrollStart() = when {
+        padExplorer -> explorer.focusDragStart()
+        padGrid -> grid.focusDragStart()
+        else -> carousel.extDragStart(horizontal = false)
+    }
+
+    override fun padScroll(dy: Float) = when {
+        padExplorer -> explorer.focusDrag(dy)
+        padGrid -> grid.focusDrag(0f, dy)
+        else -> carousel.extDrag(0f, dy)
+    }
+
+    override fun padScrollRelease(vy: Float) = when {
+        padExplorer -> explorer.focusRelease(vy)
+        padGrid -> Unit
+        else -> carousel.extRelease(0f, vy)
+    }
+
+    override fun padTap() = when {
+        padExplorer -> explorer.tapFocused()
+        padGrid -> grid.activateFocused()
+        else -> carousel.extTap()
+    }
+
+    override fun padSkip(forward: Boolean) {
+        // Doppeltipp auf einem markierten Ordner öffnet ihn (statt Titelwechsel)
+        if (padExplorer && explorer.focusedIsFolder()) {
+            explorer.openFocused()
+            return
+        }
+        val p = player
+        Log.i(TAG, "top: touchpad skip ${if (forward) "next" else "previous"}")
+        if (forward) p.next() else p.previous()
+    }
+
+    /**
+     * Gamepad (beide Bildschirme): Steuerkreuz navigiert, A öffnet/spielt, B zurück, X Shuffle,
+     * Y Repeat, L1/R1 voriger/nächster Titel, L2/R2 leiser/lauter, Start Play/Pause,
+     * Select Radio <-> Dateien. Gibt true zurück, wenn die Taste behandelt wurde.
+     */
+    private fun handleKey(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        val down = event.action == KeyEvent.ACTION_DOWN
+        val handled = when (code) {
+            KeyEvent.KEYCODE_BUTTON_X -> { if (down && localModes()) player.toggleShuffle(); true }
+            KeyEvent.KEYCODE_BUTTON_Y -> { if (down && localModes()) player.toggleRepeat(); true }
+            KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1 -> { shoulder(event); true }
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> { if (down) player.previous(); true }
+            KeyEvent.KEYCODE_MEDIA_NEXT -> { if (down) player.next(); true }
+            // Im Explorer: zum vorigen/nächsten Anfangsbuchstaben, sonst Lautstärke
+            KeyEvent.KEYCODE_BUTTON_L2 -> { if (down) { if (padExplorer) explorer.jumpLetter(-1) else AppState.setVolume(AppState.volume - 5) }; true }
+            KeyEvent.KEYCODE_BUTTON_R2 -> { if (down) { if (padExplorer) explorer.jumpLetter(1) else AppState.setVolume(AppState.volume + 5) }; true }
+            KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                // Noch nichts gelaufen und Explorer offen: markierten Titel spielen statt Radio
+                if (down) {
+                    if (player.current == null && player.currentTrack == null && padExplorer) explorer.activateFocused()
+                    else player.playPause()
+                }
+                true
+            }
+            KeyEvent.KEYCODE_BUTTON_SELECT -> { if (down) AppState.setExplorerOpen(!AppState.explorerOpen); true }
+            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> {
+                // Nur wenn es etwas zu schließen gibt; sonst Standardverhalten
+                if (!padExplorer && !padGrid) false
+                else { if (down) goBack(); true }
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> { horizontalKey(event); true }
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
+                if (down) navigate(code, event)
+                true
+            }
+            else -> false
+        }
+        if (handled && down) Log.i(TAG, "top: key ${keyName(code)}")
+        return handled
+    }
+
+    private fun localModes() = player.isLocal || AppState.explorerOpen
+
+    /**
+     * Steuerkreuz/Analogstick links/rechts: kurz tippen = navigieren (beim Loslassen),
+     * halten = laufenden Titel spulen. Erst kurz warten, ob nur getippt wird.
+     */
+    private var dpadDir = 0
+    private var dpadSeeking = false
+    private val dpadHold = Runnable { dpadSeeking = explorer.holdSeekStart(dpadDir) }
+
+    private fun horizontalKey(event: KeyEvent) {
+        val dir = if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
+        Log.d(TAG, "top: dpad ${if (event.action == KeyEvent.ACTION_DOWN) "down" else "up"} repeat=${event.repeatCount}")
+        when {
+            event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 -> {
+                dpadDir = dir
+                dpadSeeking = false
+                root.removeCallbacks(dpadHold)
+                root.postDelayed(dpadHold, 350)
+            }
+            event.action == KeyEvent.ACTION_UP -> {
+                root.removeCallbacks(dpadHold)
+                if (dpadSeeking) explorer.holdSeekEnd() else navigate(event.keyCode, event)
+                dpadSeeking = false
+            }
+        }
+    }
+
+    /** L1/R1: kurz = voriger/nächster Titel (beim Loslassen); im Explorer halten = Schnelldurchlauf. */
+    private var shoulderFast = false
+
+    private fun shoulder(event: KeyEvent) {
+        val dir = if (event.keyCode == KeyEvent.KEYCODE_BUTTON_L1) -1 else 1
+        when {
+            event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 -> shoulderFast = false
+            event.action == KeyEvent.ACTION_DOWN -> if (padExplorer && !shoulderFast) {
+                // Taste wird gehalten (Auto-Repeat)
+                shoulderFast = true
+                explorer.fastScrollStart(dir)
+            }
+            event.action == KeyEvent.ACTION_UP -> {
+                if (shoulderFast) explorer.fastScrollEnd()
+                else if (dir < 0) player.previous() else player.next()
+                shoulderFast = false
+            }
+        }
+    }
+
+    private fun navigate(code: Int, event: KeyEvent) {
+        when {
+            padExplorer -> when (code) {
+                KeyEvent.KEYCODE_DPAD_UP -> explorer.focusStep(-1)
+                KeyEvent.KEYCODE_DPAD_DOWN -> explorer.focusStep(1)
+                KeyEvent.KEYCODE_DPAD_LEFT -> explorer.up()
+                KeyEvent.KEYCODE_DPAD_RIGHT -> explorer.openFocused()
+                else -> explorer.activateFocused()
+            }
+            padGrid -> when (code) {
+                KeyEvent.KEYCODE_DPAD_UP -> grid.focusMove(0, -1)
+                KeyEvent.KEYCODE_DPAD_DOWN -> grid.focusMove(0, 1)
+                KeyEvent.KEYCODE_DPAD_LEFT -> grid.focusMove(-1, 0)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> grid.focusMove(1, 0)
+                else -> grid.activateFocused()
+            }
+            else -> carousel.onKeyDown(if (code == KeyEvent.KEYCODE_BUTTON_A) KeyEvent.KEYCODE_DPAD_CENTER else code, event)
+        }
+    }
+
+    private fun goBack() {
+        when {
+            AppState.explorerOpen -> if (!explorer.up()) AppState.setExplorerOpen(false)
+            AppState.gridOpen -> AppState.setGridOpen(false)
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = handleKey(event) || super.dispatchKeyEvent(event)
+
+    // Spulen gilt immer dem laufenden lokalen Titel
+    override fun padHoldStart() = explorer.externalScrubStart()
+    override fun padHoldMove(fraction: Float) = explorer.externalScrubMove(fraction)
+    override fun padHoldEnd(commit: Boolean) = explorer.externalScrubEnd(commit)
+
+    override fun padEdgeEnabled() = padExplorer
+
+    override fun padEdge(fromLeft: Boolean) {
+        Log.i(TAG, "top: touchpad edge ${if (fromLeft) "left -> open" else "right -> up"}")
+        if (fromLeft) explorer.openFocused() else explorer.up()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        handleMusicRootResult(requestCode, resultCode, data)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) goFullscreen()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        Log.i(TAG, "top: key down ${keyName(keyCode)}")
+        return super.onKeyDown(keyCode, event)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (AppState.explorerOpen || AppState.gridOpen) goBack() else super.onBackPressed()
+    }
+
+    private fun secondaryDisplay(): Display? {
+        val own = display?.displayId ?: Display.DEFAULT_DISPLAY
+        return displayManager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
+            .firstOrNull { it.displayId != own }
+            ?: displayManager.displays.firstOrNull { it.displayId != own }
+    }
+
+    private fun launchBottom() {
+        val target = secondaryDisplay()
+        if (target == null) {
+            Log.w(TAG, "top: no secondary display found")
+            return
+        }
+        Log.i(TAG, "top: launching bottom on display ${target.displayId} (${target.name})")
+        val intent = Intent(this, BottomActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        val options = ActivityOptions.makeBasic().setLaunchDisplayId(target.displayId)
+        try {
+            startActivity(intent, options.toBundle())
+        } catch (e: Exception) {
+            Log.e(TAG, "top: failed to launch bottom", e)
+        }
+    }
+}

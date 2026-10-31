@@ -1,0 +1,296 @@
+package dev.steinhorst.thorplayer
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+
+/** Geteilter Zustand zwischen oberem und unterem Bildschirm (gleicher Prozess). */
+object AppState {
+
+    /** Der eine Player der App (gehört der TopActivity). */
+    var player: RadioPlayer? = null
+
+    /** Explorer zum Ordner des laufenden Titels führen (gesetzt von der TopActivity). */
+    var revealPlaying: (() -> Unit)? = null
+
+    /** Gamepad-Tasten, egal welcher Bildschirm fokussiert ist (die TopActivity). */
+    var keyHandler: ((android.view.KeyEvent) -> Boolean)? = null
+
+    /** Empfänger der Touchpad-Gesten vom unteren Bildschirm (die TopActivity). */
+    var touchpadTarget: TouchpadTarget? = null
+
+    // --- Favoriten-Grid offen/zu ---
+
+    var gridOpen = false
+        private set
+    private val gridListeners = mutableListOf<(Boolean) -> Unit>()
+
+    fun setGridOpen(open: Boolean) {
+        if (open == gridOpen) return
+        if (open) setExplorerOpen(false) // Grid und Explorer schließen sich gegenseitig
+        gridOpen = open
+        Log.i(TAG, "state: grid ${if (open) "open" else "closed"}")
+        gridListeners.toList().forEach { it(open) }
+    }
+
+    fun addGridListener(l: (Boolean) -> Unit) { gridListeners += l }
+    fun removeGridListener(l: (Boolean) -> Unit) { gridListeners -= l }
+
+    // --- Musik-Explorer offen/zu und Wurzelverzeichnis ---
+
+    var explorerOpen = false
+        private set
+    private val explorerListeners = mutableListOf<(Boolean) -> Unit>()
+
+    fun setExplorerOpen(open: Boolean) {
+        if (open == explorerOpen) return
+        if (open) setGridOpen(false) else setExplorerFavorites(false)
+        explorerOpen = open
+        audioPrefs?.edit()?.putBoolean("explorer_open", open)?.apply()
+        Log.i(TAG, "state: explorer ${if (open) "open" else "closed"}")
+        explorerListeners.toList().forEach { it(open) }
+    }
+
+    /** Im Explorer: Liste der Lieblingstitel statt Dateiansicht. */
+    var explorerFavorites = false
+        private set
+
+    fun setExplorerFavorites(show: Boolean) {
+        if (show == explorerFavorites) return
+        explorerFavorites = show
+        audioPrefs?.edit()?.putBoolean("explorer_favorites", show)?.apply()
+        Log.i(TAG, "state: explorer favorites $show")
+        // Gleiche Listener: Icons und Explorer zeichnen sich neu
+        explorerListeners.toList().forEach { it(explorerOpen) }
+    }
+
+    /** Zuletzt geöffneter Ordnerpfad im Explorer (siehe ExplorerView.savedPath). */
+    var explorerPath: String?
+        get() = audioPrefs?.getString("explorer_path", null)
+        set(value) { audioPrefs?.edit()?.putString("explorer_path", value)?.apply() }
+
+    /** Ordner (bzw. Lieblingstitel), aus dem zuletzt gespielt wurde, und der zuletzt gespielte Titel. */
+    var playedPath: String?
+        get() = audioPrefs?.getString("played_path", null)
+        private set(value) { audioPrefs?.edit()?.putString("played_path", value)?.apply() }
+    private val playedFavorites: Boolean get() = audioPrefs?.getBoolean("played_favorites", false) ?: false
+    val lastTrackUri: Uri? get() = audioPrefs?.getString("last_track", null)?.let(Uri::parse)
+
+    fun rememberPlayed(path: String, favorites: Boolean, track: Uri?) {
+        audioPrefs?.edit()?.apply {
+            putString("played_path", path)
+            putBoolean("played_favorites", favorites)
+            putString("last_track", track?.toString())
+        }?.apply()
+    }
+
+    /** Fortsetzen nach Neustart: zuletzt gespielter lokaler Titel samt Position (bzw. "Radio lief zuletzt"). */
+    fun saveResume(e: MusicEntry, positionMs: Int) {
+        audioPrefs?.edit()
+            ?.putString("resume_track", "${e.docId}\t${e.name}\t${e.uri}")
+            ?.putInt("resume_pos", positionMs)
+            ?.apply()
+    }
+
+    fun clearResume() {
+        audioPrefs?.edit()?.remove("resume_track")?.remove("resume_pos")?.apply()
+    }
+
+    fun loadResume(): Pair<MusicEntry, Int>? {
+        val parts = audioPrefs?.getString("resume_track", null)?.split("\t")?.takeIf { it.size == 3 } ?: return null
+        return MusicEntry(parts[1], parts[0], false, Uri.parse(parts[2])) to (audioPrefs?.getInt("resume_pos", 0) ?: 0)
+    }
+
+    /** Wurde zuletzt aus den Lieblingstiteln gespielt? (für die Warteschlange beim Fortsetzen) */
+    val resumeFromFavorites: Boolean get() = playedPath != null && playedFavorites
+
+    fun rememberTrack(track: Uri) {
+        audioPrefs?.edit()?.putString("last_track", track.toString())?.apply()
+    }
+
+    /** Stellt Datei- oder Radio-Modus vom letzten Mal wieder her; im Datei-Modus den zuletzt gespielten Ordner. */
+    fun restoreExplorer() {
+        if (audioPrefs?.getBoolean("explorer_open", false) == true && musicRoot != null) {
+            setExplorerOpen(true)
+            val favorites = if (playedPath != null) playedFavorites
+                else audioPrefs?.getBoolean("explorer_favorites", false) == true
+            if (favorites) setExplorerFavorites(true)
+        }
+    }
+
+    /** Zuletzt aktiver Modus: Bildschirme getauscht (kombinierte Ansicht) oder nicht. */
+    var lastSwapped: Boolean
+        get() = audioPrefs?.getBoolean("swapped", false) ?: false
+        set(value) { audioPrefs?.edit()?.putBoolean("swapped", value)?.apply() }
+
+    fun addExplorerListener(l: (Boolean) -> Unit) { explorerListeners += l }
+    fun removeExplorerListener(l: (Boolean) -> Unit) { explorerListeners -= l }
+
+    /** Gewählter Musikordner (SAF-Tree-URI, dauerhaft freigegeben). */
+    val musicRoot: Uri? get() = audioPrefs?.getString("music_root", null)?.let(Uri::parse)
+    private val rootListeners = mutableListOf<(Uri?) -> Unit>()
+
+    fun setMusicRoot(uri: Uri) {
+        audioPrefs?.edit()?.putString("music_root", uri.toString())?.apply()
+        Log.i(TAG, "state: music root $uri")
+        rootListeners.toList().forEach { it(uri) }
+    }
+
+    fun addRootListener(l: (Uri?) -> Unit) { rootListeners += l }
+    fun removeRootListener(l: (Uri?) -> Unit) { rootListeners -= l }
+
+    // --- Lieblingstitel (lokale Musik), in Reihenfolge des Hinzufügens ---
+
+    private fun loadTrackFavorites(): MutableList<MusicEntry> =
+        audioPrefs?.getString("track_favorites", "").orEmpty().split("\n").filter(String::isNotEmpty).mapNotNull {
+            val (docId, name, uri) = it.split("\t").takeIf { p -> p.size == 3 } ?: return@mapNotNull null
+            MusicEntry(name, docId, false, Uri.parse(uri))
+        }.toMutableList()
+
+    fun trackFavorites(): List<MusicEntry> = loadTrackFavorites()
+
+    fun isTrackFavorite(e: MusicEntry) = loadTrackFavorites().any { it.uri == e.uri }
+
+    fun toggleTrackFavorite(e: MusicEntry): Boolean {
+        val list = loadTrackFavorites()
+        val added = if (list.removeAll { it.uri == e.uri }) false else { list += e; true }
+        audioPrefs?.edit()?.putString("track_favorites", list.joinToString("\n") { "${it.docId}\t${it.name}\t${it.uri}" })?.apply()
+        Log.i(TAG, "state: track favorite ${e.name} ${if (added) "added" else "removed"} (${list.size})")
+        return added
+    }
+
+    // --- Audio: Ausgabegerät sowie Lautstärke/Mute je Gerät ---
+    //
+    // Die System-Lautstärke (STREAM_MUSIC) gilt immer für das Gerät, auf das das
+    // System routet; für ein per setPreferredDevice gewähltes anderes Gerät lässt sie
+    // sich als normale App nicht setzen. Daher eigene Lautstärke/Mute je Gerät,
+    // angewendet als Gain auf den Player.
+
+    private var audio: AudioManager? = null
+    private var audioPrefs: SharedPreferences? = null
+    private val audioListeners = mutableListOf<() -> Unit>()
+
+    /** Gewähltes Gerät; null = automatisch (System entscheidet). */
+    var preferredOutput: AudioDeviceInfo? = null
+        private set
+
+    fun setPreferredOutput(device: AudioDeviceInfo?) {
+        if (device?.id == preferredOutput?.id) return
+        preferredOutput = device
+        Log.i(TAG, "state: output ${device?.let { "${outputLabel(it)} (type ${it.type})" } ?: "auto"}")
+        notifyAudio()
+    }
+
+    /** Alle als Musik-Ausgang brauchbaren Geräte. */
+    fun outputs(): List<AudioDeviceInfo> =
+        audio?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+            .filter { outputLabel(it) != null }
+            .distinctBy(::deviceKey)
+
+    /** Gerät, das "automatisch" vermutlich nutzt: Bluetooth > Kabel/USB > Lautsprecher. */
+    fun autoOutput(): AudioDeviceInfo? {
+        val all = outputs()
+        return all.firstOrNull { outputKind(it) == OutputKind.BLUETOOTH }
+            ?: all.firstOrNull { outputKind(it) == OutputKind.HEADPHONES }
+            ?: all.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+    }
+
+    /** Gerät, auf das sich Lautstärke und Mute gerade beziehen. */
+    fun effectiveOutput(): AudioDeviceInfo? = preferredOutput ?: autoOutput()
+
+    private fun deviceKey(d: AudioDeviceInfo) = "${d.type}/${d.address}"
+    private fun effectiveKey() = effectiveOutput()?.let(::deviceKey) ?: "none"
+
+    /** Lautstärke 0..100 des aktuellen Geräts. */
+    val volume: Int get() = audioPrefs?.getInt("vol_${effectiveKey()}", 80) ?: 80
+    val muted: Boolean get() = audioPrefs?.getBoolean("mute_${effectiveKey()}", false) ?: false
+
+    fun setVolume(v: Int) {
+        val key = effectiveKey()
+        audioPrefs?.edit()?.let { e ->
+            e.putInt("vol_$key", v.coerceIn(0, 100))
+            if (v > 0) e.putBoolean("mute_$key", false) // Lauter stellen hebt Mute auf
+            e.apply()
+        }
+        Log.i(TAG, "state: volume $v on $key")
+        notifyAudio()
+    }
+
+    fun setMuted(m: Boolean) {
+        val key = effectiveKey()
+        audioPrefs?.edit()?.putBoolean("mute_$key", m)?.apply()
+        Log.i(TAG, "state: mute $m on $key")
+        notifyAudio()
+    }
+
+    /** Linearer Gain für den Player (quadratische Kurve, klingt gleichmäßiger). */
+    fun gain(): Float = if (muted) 0f else (volume / 100f).let { it * it }
+
+    fun addAudioListener(l: () -> Unit) { audioListeners += l }
+    fun removeAudioListener(l: () -> Unit) { audioListeners -= l }
+    private fun notifyAudio() = audioListeners.toList().forEach { it() }
+
+    private val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
+            Log.i(TAG, "state: outputs added ${added.mapNotNull(::outputLabel)}")
+            notifyAudio()
+        }
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
+            Log.i(TAG, "state: outputs removed ${removed.mapNotNull(::outputLabel)}")
+            // Gewähltes Gerät weg (z.B. BT getrennt) -> wieder automatisch
+            if (removed.any { it.id == preferredOutput?.id }) preferredOutput = null
+            notifyAudio()
+        }
+    }
+
+    // --- Favoriten, in Reihenfolge des Hinzufügens ---
+
+    private var prefs: SharedPreferences? = null
+    private val favorites = mutableListOf<String>()
+
+    fun init(context: Context) {
+        if (prefs != null) return
+        val app = context.applicationContext
+        prefs = app.getSharedPreferences("favorites", Context.MODE_PRIVATE).also {
+            favorites += it.getString("list", "")!!.split("\n").filter(String::isNotEmpty)
+        }
+        audioPrefs = app.getSharedPreferences("audio", Context.MODE_PRIVATE)
+        audio = app.getSystemService(AudioManager::class.java).also {
+            it.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
+        }
+    }
+
+    private fun key(v: Variant) = "${v.station}\t${v.name}"
+
+    fun isFavorite(v: Variant) = key(v) in favorites
+
+    /** Fügt hinzu bzw. entfernt; gibt den neuen Zustand zurück. */
+    fun toggleFavorite(v: Variant): Boolean {
+        val k = key(v)
+        val added = if (favorites.remove(k)) false else { favorites += k; true }
+        prefs?.edit()?.putString("list", favorites.joinToString("\n"))?.apply()
+        Log.i(TAG, "state: favorite ${v.station} / ${v.name} ${if (added) "added" else "removed"} (${favorites.size})")
+        return added
+    }
+
+    /** Neue Reihenfolge; nicht aufgelöste Einträge (Sender nicht mehr in der Liste) bleiben hinten erhalten. */
+    fun setFavoriteOrder(order: List<Variant>) {
+        val keys = order.map(::key)
+        val rest = favorites.filter { it !in keys }
+        favorites.clear()
+        favorites += keys + rest
+        prefs?.edit()?.putString("list", favorites.joinToString("\n"))?.apply()
+    }
+
+    /** Favoriten als Varianten der aktuellen Senderliste (nicht mehr vorhandene fallen raus). */
+    fun favoriteVariants(stations: List<Station>): List<Variant> {
+        val all = stations.flatMap { it.variants }.associateBy(::key)
+        return favorites.mapNotNull { all[it] }
+    }
+}

@@ -1,0 +1,97 @@
+package dev.steinhorst.thorplayer
+
+import android.app.Activity
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
+import android.hardware.display.DisplayManager
+import android.os.Bundle
+import android.util.Log
+import android.view.Gravity
+import android.view.KeyEvent
+import android.widget.FrameLayout
+
+/** Unterer Bildschirm: Icons oben, Touchpad (inkl. Doppeltippen = Titelwechsel), Steuerleiste unten. Nur im Zwei-Bildschirm-Modus. */
+class BottomActivity : Activity() {
+
+    private val displayManager by lazy { getSystemService(DisplayManager::class.java) }
+    private val displayLogListener by lazy { displayChangeListener { Log.i(TAG, "bottom: $it") } }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Log.i(TAG, "bottom: onCreate on display ${display?.displayId}")
+        AppState.init(this)
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+
+        setContentView(FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            // Ein zweiter Finger geht an dieselbe View wie der erste (wichtig fürs Zwei-Finger-Scrollen)
+            isMotionEventSplittingEnabled = false
+            // Touchpad liegt unter allem; Fadenkreuz nur im freien Bereich zwischen Buttons und Steuerleiste
+            addView(TouchpadView(context).apply { setPadding(0, dp(88), 0, dp(120)) }, FrameLayout.LayoutParams(-1, -1))
+            addView(FolderIconView(context), FrameLayout.LayoutParams(dp(64), dp(64), Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(12); marginEnd = dp(20)
+            })
+            addView(GridIconView(context), FrameLayout.LayoutParams(dp(64), dp(64), Gravity.TOP or Gravity.START).apply {
+                topMargin = dp(12); marginStart = dp(20)
+            })
+            // Shuffle | Repeat oben mittig (nur in der Datei-Ansicht sichtbar)
+            addView(TransportBar(context, modesOnly = true), FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, dp(64), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+                topMargin = dp(12)
+            })
+            addView(ControlsBar(context), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(96), Gravity.BOTTOM).apply {
+                bottomMargin = dp(12)
+            })
+        })
+        displayManager.registerDisplayListener(displayLogListener, null)
+        goFullscreen()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Log.i(TAG, "bottom: onResume ${screenInfo()}")
+    }
+
+    override fun onPause() {
+        super.onPause()
+        Log.i(TAG, "bottom: onPause")
+    }
+
+    override fun onDestroy() {
+        displayManager.unregisterDisplayListener(displayLogListener)
+        Log.i(TAG, "bottom: onDestroy")
+        super.onDestroy()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val swapped = isSwapped(false)
+        Log.i(TAG, "bottom: config changed -> ${screenInfo()} swapped=$swapped")
+        // Getauscht: das Karussell übernimmt die Steuerung, dieses Display wird freigegeben
+        if (swapped) finish()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        handleMusicRootResult(requestCode, resultCode, data)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) goFullscreen()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        AppState.keyHandler?.invoke(event) == true || super.dispatchKeyEvent(event)
+
+    /** Zurück darf diesen Bildschirm nicht schließen (Steuerung soll bleiben). */
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {}
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        Log.i(TAG, "bottom: key down ${keyName(keyCode)}")
+        return super.onKeyDown(keyCode, event)
+    }
+}
