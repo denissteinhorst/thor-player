@@ -1,0 +1,507 @@
+// SPDX-License-Identifier: 0BSD
+package dev.steinhorst.thorplayer
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.provider.Settings
+import android.text.TextPaint
+import android.text.TextUtils
+import android.media.audiofx.Visualizer
+import android.util.Log
+import android.view.View
+import kotlin.math.log10
+import kotlin.math.max
+import kotlin.math.pow
+
+/**
+ * Spektrum-Analyzer im Retro-Stil: segmentierte Balken mit Farbverlauf (blau -> grün -> orange)
+ * und weißen Spitzenwert-Kappen, die kurz stehen bleiben und dann herabfallen.
+ * Liest das FFT der eigenen Audio-Session per [Visualizer] (braucht RECORD_AUDIO).
+ */
+class SpectrumView(context: Context) : View(context) {
+
+    private val density = resources.displayMetrics.density
+    private val barPaint = Paint()
+    private val peakPaint = Paint()
+    private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = 2.5f * density
+    }
+    /** Punktraster im Hintergrund (nur Presets mit [SpectrumPreset.grid]): Fläche und hellere Achsen unten/links. */
+    /** Eingeblendeter Liedtitel (groß) und Interpret (kleiner), seit [titleSince] (ns). */
+    private var title: String? = null
+    private var subtitle: String? = null
+    private var titleSince = 0L
+    private val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 40 * density
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.CENTER
+        setShadowLayer(8 * density, 0f, 2 * density, Color.BLACK)
+    }
+    private val subtitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 24 * density
+        textAlign = Paint.Align.CENTER
+        setShadowLayer(8 * density, 0f, 2 * density, Color.BLACK)
+    }
+    private val backdropPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
+    private val progressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    /** Spulen per Touchpad: Titelanzeige mit Fortschritt; nach dem Loslassen kurz stehen lassen, dann ausblenden. */
+    private var scrubTitle: String? = null
+    private var scrubArtist: String? = null
+    private var scrubPos = 0
+    private var scrubDur = 0
+    private var scrubActive = false
+    private var scrubEndedAt = 0L
+    private var gridDots = FloatArray(0)
+    private var axisDots = FloatArray(0)
+    /** Preset/Touch-Farbe, für die der Verlauf zuletzt gebaut wurde. */
+    private var shaderKey: Any? = null
+
+    private var visualizer: Visualizer? = null
+    private var samplingRate = 44100
+    /** Zielhöhe je Band (0..1) aus dem letzten FFT, angezeigte Höhe und Spitzenwerte. */
+    private val target = FloatArray(BARS)
+    private val level = FloatArray(BARS)
+    private val peak = FloatArray(BARS)
+    private val peakHold = FloatArray(BARS)
+    private val peakSpeed = FloatArray(BARS)
+    private var lastFrame = 0L
+    /** Bezugspegel (dB) für die Vollaussteuerung: folgt lauten Stellen sofort, sinkt langsam wieder. */
+    private var refDb = 0f
+    private var lastFft = 0L
+    private val bandDb = FloatArray(BARS)
+    /** Langzeit-Mittel je Band, um dauerhaft lautere Bänder (meist Bässe) auszugleichen. */
+    private val bandAvg = FloatArray(BARS)
+
+    init {
+        setBackgroundColor(Color.BLACK)
+    }
+
+    /** An die Audio-Session hängen und Animation starten. */
+    fun start(sessionId: Int) {
+        if (visualizer != null) return
+        try {
+            visualizer = Visualizer(sessionId).apply {
+                captureSize = Visualizer.getCaptureSizeRange()[1]
+                scalingMode = Visualizer.SCALING_MODE_NORMALIZED
+                setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
+                    override fun onWaveFormDataCapture(v: Visualizer, data: ByteArray, rate: Int) {}
+                    override fun onFftDataCapture(v: Visualizer, fft: ByteArray, rate: Int) = onFft(fft)
+                }, Visualizer.getMaxCaptureRate(), false, true)
+                this@SpectrumView.samplingRate = samplingRate / 1000
+                enabled = true
+            }
+            Log.i(TAG, "spectrum: attached to session $sessionId")
+        } catch (e: Exception) {
+            Log.e(TAG, "spectrum: cannot attach visualizer", e)
+            visualizer = null
+        }
+        lastFrame = 0L
+        postInvalidateOnAnimation()
+    }
+
+    /** Liedwechsel: Titel einige Sekunden mittig einblenden. */
+    fun showTitle(title: String, subtitle: String?) {
+        this.title = title
+        this.subtitle = subtitle?.takeIf { it.isNotBlank() && it != title }
+        titleSince = System.nanoTime()
+        Log.i(TAG, "spectrum: title \"$title\" / ${this.subtitle}")
+        postInvalidateOnAnimation()
+    }
+
+    fun showScrub(title: String, artist: String?, positionMs: Int, durationMs: Int) {
+        scrubTitle = title
+        scrubArtist = artist?.takeIf { it.isNotBlank() && it != title }
+        scrubPos = positionMs
+        scrubDur = durationMs
+        scrubActive = true
+        this.title = null // die Titel-Einblendung macht Platz
+        postInvalidateOnAnimation()
+    }
+
+    fun scrubEnd() {
+        if (!scrubActive) return
+        scrubActive = false
+        scrubEndedAt = System.nanoTime()
+    }
+
+    fun stop() {
+        visualizer?.run { enabled = false; release() }
+        visualizer = null
+        target.fill(0f); level.fill(0f); peak.fill(0f)
+        refDb = 0f; lastFft = 0L
+    }
+
+    override fun onDetachedFromWindow() {
+        stop()
+        super.onDetachedFromWindow()
+    }
+
+    /**
+     * FFT-Bins logarithmisch auf die Bänder verteilen, je Band die Energie in dB. Die Skala
+     * richtet sich nach dem lautesten Band der letzten Sekunden, damit nur Spitzen oben anschlagen.
+     */
+    private fun onFft(fft: ByteArray) {
+        val bins = fft.size / 2
+        val binHz = samplingRate.toFloat() / fft.size
+        var frameMax = 0f
+        for (b in 0 until BARS) {
+            val lo = (bandEdge(b) / binHz).toInt().coerceIn(1, bins - 1)
+            val hi = (bandEdge(b + 1) / binHz).toInt().coerceIn(lo + 1, bins)
+            var energy = 0f
+            for (i in lo until hi) {
+                val re = fft[2 * i].toFloat()
+                val im = fft[2 * i + 1].toFloat()
+                energy += re * re + im * im
+            }
+            bandDb[b] = 10 * log10(max(energy, 1f))
+            frameMax = max(frameMax, bandDb[b])
+        }
+        val now = System.nanoTime()
+        val first = lastFft == 0L
+        val dt = if (first) 0f else ((now - lastFft) / 1e9f).coerceAtMost(0.5f)
+        lastFft = now
+        // Dauerhafte Unterschiede zwischen den Bändern zur Hälfte ausgleichen, kurze Ausschläge bleiben
+        val k = (dt / BAND_AVG_S).coerceAtMost(1f)
+        for (b in 0 until BARS) bandAvg[b] = if (first) bandDb[b] else bandAvg[b] + (bandDb[b] - bandAvg[b]) * k
+        val avgAll = bandAvg.average().toFloat()
+        frameMax = 0f
+        for (b in 0 until BARS) {
+            bandDb[b] -= BAND_EQ * (bandAvg[b] - avgAll)
+            frameMax = max(frameMax, bandDb[b])
+        }
+        // Bezug steigt nur zügig statt sofort: plötzliche Spitzen dürfen kurz oben anschlagen
+        refDb = if (first) frameMax
+            else if (frameMax > refDb) refDb + (frameMax - refDb).coerceAtMost(REF_ATTACK_DB_PER_S * dt)
+            else max(MIN_REF_DB, refDb - REF_RELEASE_DB_PER_S * dt)
+        val floor = refDb + HEADROOM_DB - RANGE_DB
+        for (b in 0 until BARS) target[b] = ((bandDb[b] - floor) / RANGE_DB).coerceIn(0f, 1f)
+    }
+
+    private fun bandEdge(i: Int) = MIN_HZ * (MAX_HZ / MIN_HZ).pow(i.toFloat() / BARS)
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        shaderKey = null
+        val pad = PAD_DP * density
+        val spacing = 14 * density
+        val cols = ((w - 2 * pad) / spacing).toInt()
+        val rows = ((h - 2 * pad) / spacing).toInt()
+        val grid = ArrayList<Float>()
+        val axis = ArrayList<Float>()
+        for (c in 0..cols) for (r in 0..rows) {
+            val x = pad + c * spacing
+            val y = h - pad - r * spacing
+            (if (c == 0 || r == 0) axis else grid).apply { add(x); add(y) }
+        }
+        gridDots = grid.toFloatArray()
+        axisDots = axis.toFloatArray()
+    }
+
+    /** Verlauf neu bauen, wenn in der Schublade ein anderes Preset bzw. eine andere Touch-Farbe gewählt wurde. */
+    private fun updateColors() {
+        val index = AppState.spectrumPreset
+        val preset = SpectrumPreset.ALL[index]
+        val colors = SpectrumPreset.previewColors(context, index)
+        val key = index to colors.toList()
+        if (key == shaderKey) return
+        shaderKey = key
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val direction = SpectrumPreset.direction(index)
+        barPaint.shader = when (direction) {
+            SpectrumPreset.Direction.DIAGONAL -> LinearGradient(0f, h, w, h * 0.2f, colors, null, Shader.TileMode.CLAMP)
+            SpectrumPreset.Direction.VERTICAL -> LinearGradient(0f, h, 0f, 0f, colors, null, Shader.TileMode.CLAMP)
+            SpectrumPreset.Direction.HORIZONTAL -> LinearGradient(0f, 0f, w, 0f, colors, null, Shader.TileMode.CLAMP)
+        }
+        peakPaint.color = preset.peak
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val now = System.nanoTime()
+        val dt = if (lastFrame == 0L) 0f else ((now - lastFrame) / 1e9f).coerceAtMost(0.1f)
+        lastFrame = now
+        animateLevels(dt)
+        updateColors()
+
+        val preset = SpectrumPreset.ALL[AppState.spectrumPreset]
+        val pad = PAD_DP * density
+        val areaH = height - 2 * pad
+        val slot = (width - 2 * pad) / BARS
+        val bottom = height - pad
+        preset.grid?.let {
+            gridPaint.color = it
+            canvas.drawPoints(gridDots, gridPaint)
+            gridPaint.color = preset.axis
+            canvas.drawPoints(axisDots, gridPaint)
+        }
+        if (preset.solid) {
+            // Durchgehende Balken, darüber eine dünne Kappe mit kleinem Abstand
+            val barW = slot * 0.7f
+            val capH = 4 * density
+            val gap = 3 * density
+            for (b in 0 until BARS) {
+                val left = pad + b * slot + (slot - barW) / 2
+                val top = bottom - level[b] * (areaH - capH - gap)
+                if (level[b] > 0f) canvas.drawRect(left, top, left + barW, bottom, barPaint)
+                val capY = bottom - peak[b] * (areaH - capH - gap) - gap
+                canvas.drawRect(left, capY - capH, left + barW, capY, peakPaint)
+            }
+            drawTitle(canvas)
+            drawScrub(canvas)
+            if (visualizer != null) postInvalidateOnAnimation()
+            return
+        }
+        val segH = 4 * density
+        val segGap = 3 * density
+        val step = segH + segGap
+        val segments = ((areaH + segGap) / step).toInt()
+        val barW = slot * 0.8f
+        for (b in 0 until BARS) {
+            val left = pad + b * slot + (slot - barW) / 2
+            val lit = (level[b] * segments).toInt()
+            for (s in 0 until lit) {
+                val y = bottom - s * step
+                canvas.drawRect(left, y - segH, left + barW, y, barPaint)
+            }
+            // Kappe schwebt über dem höchsten Segment, das der Spitzenwert erreicht hat
+            val capY = bottom - (peak[b] * segments).toInt() * step - segGap
+            canvas.drawRect(left, capY - segH * 1.6f, left + barW, capY, peakPaint)
+        }
+        drawTitle(canvas)
+        drawScrub(canvas)
+        if (visualizer != null) postInvalidateOnAnimation()
+    }
+
+    /** Titelanzeige beim Spulen: Titel, Interpret, Fortschrittsbalken und Zeit, mittig auf dunklem Grund. */
+    private fun drawScrub(canvas: Canvas) {
+        val t = scrubTitle ?: return
+        val alpha = if (scrubActive) 1f else {
+            val age = (System.nanoTime() - scrubEndedAt) / 1e9f - SCRUB_LINGER_S
+            if (age >= TITLE_FADE_OUT_S) { scrubTitle = null; return }
+            (1f - age / TITLE_FADE_OUT_S).coerceAtMost(1f)
+        }
+        val barW = width * 0.55f
+        val maxW = width * 0.8f
+        val line1 = TextUtils.ellipsize(t, titlePaint, maxW, TextUtils.TruncateAt.END).toString()
+        val line2 = scrubArtist?.let { TextUtils.ellipsize(it, subtitlePaint, maxW, TextUtils.TruncateAt.END).toString() }
+        val time = "${formatTime(scrubPos)} / ${formatTime(scrubDur)}"
+        val gap = 10 * density
+        val barH = 10 * density
+        val h1 = titlePaint.descent() - titlePaint.ascent()
+        val h2 = if (line2 != null) subtitlePaint.descent() - subtitlePaint.ascent() + gap else 0f
+        val hTime = subtitlePaint.descent() - subtitlePaint.ascent()
+        val total = h1 + h2 + 2 * gap + barH + gap + hTime
+        val boxW = maxOf(barW, titlePaint.measureText(line1), line2?.let(subtitlePaint::measureText) ?: 0f)
+        val padX = 32 * density
+        val padY = 20 * density
+        val cx = width / 2f
+        var y = (height - total) / 2
+        backdropPaint.alpha = (190 * alpha).toInt()
+        canvas.drawRoundRect(cx - boxW / 2 - padX, y - padY, cx + boxW / 2 + padX, y + total + padY, 20 * density, 20 * density, backdropPaint)
+        titlePaint.alpha = (255 * alpha).toInt()
+        canvas.drawText(line1, cx, y - titlePaint.ascent(), titlePaint)
+        y += h1
+        if (line2 != null) {
+            subtitlePaint.alpha = (210 * alpha).toInt()
+            canvas.drawText(line2, cx, y + gap - subtitlePaint.ascent(), subtitlePaint)
+            y += h2
+        }
+        y += 2 * gap
+        val f = if (scrubDur > 0) (scrubPos.toFloat() / scrubDur).coerceIn(0f, 1f) else 0f
+        progressPaint.alpha = (60 * alpha).toInt()
+        canvas.drawRoundRect(cx - barW / 2, y, cx + barW / 2, y + barH, barH / 2, barH / 2, progressPaint)
+        progressPaint.alpha = (255 * alpha).toInt()
+        canvas.drawRoundRect(cx - barW / 2, y, cx - barW / 2 + barW * f, y + barH, barH / 2, barH / 2, progressPaint)
+        canvas.drawCircle(cx - barW / 2 + barW * f, y + barH / 2, barH, progressPaint)
+        y += barH + gap
+        subtitlePaint.alpha = (255 * alpha).toInt()
+        canvas.drawText(time, cx, y - subtitlePaint.ascent(), subtitlePaint)
+    }
+
+    private fun formatTime(ms: Int): String {
+        val total = ms / 1000
+        val h = total / 3600
+        val m = (total % 3600) / 60
+        val s = total % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+    }
+
+    /** Titel mittig auf dunklem Grund: kurz einblenden, stehen lassen, langsam ausblenden. */
+    private fun drawTitle(canvas: Canvas) {
+        val t = title ?: return
+        val age = (System.nanoTime() - titleSince) / 1e9f
+        val alpha = when {
+            age < TITLE_FADE_IN_S -> age / TITLE_FADE_IN_S
+            age < TITLE_FADE_IN_S + TITLE_HOLD_S -> 1f
+            age < TITLE_FADE_IN_S + TITLE_HOLD_S + TITLE_FADE_OUT_S -> 1f - (age - TITLE_FADE_IN_S - TITLE_HOLD_S) / TITLE_FADE_OUT_S
+            else -> { title = null; return }
+        }
+        val maxW = width * 0.8f
+        val line1 = TextUtils.ellipsize(t, titlePaint, maxW, TextUtils.TruncateAt.END).toString()
+        val line2 = subtitle?.let { TextUtils.ellipsize(it, subtitlePaint, maxW, TextUtils.TruncateAt.END).toString() }
+        val gap = 10 * density
+        val h1 = titlePaint.descent() - titlePaint.ascent()
+        val h2 = if (line2 != null) subtitlePaint.descent() - subtitlePaint.ascent() + gap else 0f
+        val textW = maxOf(titlePaint.measureText(line1), line2?.let(subtitlePaint::measureText) ?: 0f)
+        val padX = 32 * density
+        val padY = 20 * density
+        val top = (height - h1 - h2) / 2
+        backdropPaint.alpha = (170 * alpha).toInt()
+        canvas.drawRoundRect(width / 2f - textW / 2 - padX, top - padY, width / 2f + textW / 2 + padX, top + h1 + h2 + padY,
+            20 * density, 20 * density, backdropPaint)
+        titlePaint.alpha = (255 * alpha).toInt()
+        canvas.drawText(line1, width / 2f, top - titlePaint.ascent(), titlePaint)
+        if (line2 != null) {
+            subtitlePaint.alpha = (210 * alpha).toInt()
+            canvas.drawText(line2, width / 2f, top + h1 + gap - subtitlePaint.ascent(), subtitlePaint)
+        }
+    }
+
+    /** Balken steigen sofort und sinken gleichmäßig; Kappen halten kurz und fallen dann beschleunigt. */
+    private fun animateLevels(dt: Float) {
+        for (b in 0 until BARS) {
+            level[b] = if (target[b] > level[b]) target[b] else max(target[b], level[b] - FALL_PER_S * dt)
+            if (level[b] >= peak[b]) {
+                peak[b] = level[b]
+                peakHold[b] = PEAK_HOLD_S
+                peakSpeed[b] = 0f
+            } else if (peakHold[b] > 0f) {
+                peakHold[b] -= dt
+            } else {
+                peakSpeed[b] += PEAK_GRAVITY * dt
+                peak[b] = max(level[b], peak[b] - peakSpeed[b] * dt)
+            }
+        }
+    }
+
+    private companion object {
+        const val PAD_DP = 24
+        const val TITLE_FADE_IN_S = 0.3f
+        const val TITLE_HOLD_S = 4f
+        const val TITLE_FADE_OUT_S = 0.8f
+        const val SCRUB_LINGER_S = 1f
+        const val BARS = 32
+        const val MIN_HZ = 50f
+        const val MAX_HZ = 16000f
+        /** Dynamikbereich der Balken; das lauteste Band bleibt [HEADROOM_DB] unter der Oberkante. */
+        const val RANGE_DB = 36f
+        const val HEADROOM_DB = 9f
+        const val REF_ATTACK_DB_PER_S = 25f
+        const val BAND_AVG_S = 4f
+        const val BAND_EQ = 0.6f
+        const val REF_RELEASE_DB_PER_S = 3f
+        const val MIN_REF_DB = 20f
+        const val FALL_PER_S = 1.6f
+        const val PEAK_HOLD_S = 0.6f
+        const val PEAK_GRAVITY = 1.5f
+    }
+}
+
+/**
+ * Farb-Presets des Spektrum-Analyzers. [colors] verlaufen vom unteren Rand (bzw. unten links / links)
+ * nach oben; [followsTouch] übernimmt die Farbe des Flüssigkeits-Effekts auf dem Touchpad,
+ * [followsLeds] die im AYN-Panel eingestellten Farben der Stick-LEDs (links -> rechts).
+ * [solid]: durchgehende statt segmentierte Balken; [grid]: Punktraster im Hintergrund, Achsen in [axis].
+ */
+class SpectrumPreset(
+    val name: String,
+    val colors: IntArray,
+    val direction: Direction = Direction.VERTICAL,
+    val peak: Int = 0xFF5A5A5A.toInt(),
+    val followsTouch: Boolean = false,
+    val followsLeds: Boolean = false,
+    val solid: Boolean = false,
+    val grid: Int? = null,
+    val axis: Int = 0,
+) {
+    enum class Direction { DIAGONAL, VERTICAL, HORIZONTAL }
+
+    companion object {
+        private fun c(vararg argb: Long) = IntArray(argb.size) { argb[it].toInt() }
+
+        private val RAINBOW = c(0xFFFF0000, 0xFFFFFF00, 0xFF00FF00, 0xFF00FFFF, 0xFF0000FF, 0xFFFF00FF)
+        private val LED_FALLBACK = c(0xFF0000FF, 0xFFF5007A)
+        /** AYN Thor: Farben der Stick-LEDs, z.B. "#ff0000ff,#fff5007a" (links, rechts). */
+        private const val LED_SETTING = "joystick_led_light_picker_color"
+
+        val ALL = listOf(
+            SpectrumPreset("Touch", RAINBOW, Direction.HORIZONTAL, followsTouch = true),
+            SpectrumPreset("Standard", c(0xFF0A3CFF, 0xFF10C8D0, 0xFF3CF07A, 0xFF8CD24A, 0xFFD27828), Direction.DIAGONAL),
+            SpectrumPreset("LEDs", LED_FALLBACK, Direction.HORIZONTAL, followsLeds = true),
+            SpectrumPreset("Feuer", c(0xFF8B0000, 0xFFE02010, 0xFFFF7A00, 0xFFFFC820, 0xFFFFF0A0)),
+            SpectrumPreset("Eis", c(0xFF0A1E64, 0xFF1E64C8, 0xFF50B4F0, 0xFFA0E6FF, 0xFFF0FCFF)),
+            SpectrumPreset("Nacht", c(0xFF3A0000, 0xFF5A0A06, 0xFF74180C, 0xFF862412), peak = 0xFF3A1010.toInt()),
+            SpectrumPreset("Neon", c(0xFF00E5FF, 0xFF4060FF, 0xFF9B30FF, 0xFFE020D0, 0xFFFF3080), Direction.DIAGONAL),
+            SpectrumPreset("Winamp", c(0xFF2FA82F, 0xFF46C23A, 0xFF8FCC2E, 0xFFE0C02A, 0xFFE8862C, 0xFFD8432A),
+                peak = 0xFFB4B4B4.toInt(), solid = true, grid = 0xFF1A2440.toInt(), axis = 0xFF2F5FB8.toInt()),
+        )
+        const val DEFAULT = 1
+
+        /** Touch-Farbe als Verlauf von dunkel (unten) über die Farbe bis heller (oben); Regenbogen quer über die Balken. */
+        fun touchColors(color: Int?): IntArray {
+            if (color == null) return RAINBOW
+            fun mix(to: Int, t: Float) = Color.rgb(
+                (Color.red(color) + (Color.red(to) - Color.red(color)) * t).toInt(),
+                (Color.green(color) + (Color.green(to) - Color.green(color)) * t).toInt(),
+                (Color.blue(color) + (Color.blue(to) - Color.blue(color)) * t).toInt(),
+            )
+            return intArrayOf(mix(Color.BLACK, 0.55f), color, mix(Color.WHITE, 0.45f))
+        }
+
+        /** Stick-LEDs: linke Farbe links, rechte rechts, über die ganze Breite weich ineinander verlaufend. */
+        fun ledColors(context: Context): IntArray {
+            val (left, right) = try {
+                Settings.System.getString(context.contentResolver, LED_SETTING)
+                    ?.split(",")?.map { Color.parseColor(it.trim()) }?.takeIf { it.size >= 2 }
+                    ?: return LED_FALLBACK
+            } catch (e: Exception) {
+                Log.w(TAG, "spectrum: cannot read LED colors", e)
+                return LED_FALLBACK
+            }
+            return intArrayOf(left, right)
+        }
+
+        /** Verlaufsrichtung; eine einzelne Touch-Farbe verläuft dunkel unten -> hell oben, Regenbogen quer. */
+        fun direction(index: Int): Direction = ALL[index].let {
+            if (it.followsTouch && AppState.fluidColor != null) Direction.VERTICAL else it.direction
+        }
+
+        /** Aktuelle Farben eines Presets (Touch: Touch-Farbe, LEDs: Panel-Einstellung); auch für die Vorschau in der Schublade. */
+        fun previewColors(context: Context, index: Int): IntArray = ALL[index].let {
+            when {
+                it.followsTouch -> touchColors(AppState.fluidColor)
+                it.followsLeds -> ledColors(context)
+                else -> it.colors
+            }
+        }
+    }
+}
+
+/** Icon für den Spektrum-Analyzer: drei unterschiedlich hohe Balken; hell, solange er läuft. */
+class SpectrumIconView(context: Context) : View(context) {
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    private val density = resources.displayMetrics.density
+    var active = false
+        set(value) { field = value; invalidate() }
+
+    override fun onDraw(canvas: Canvas) {
+        val size = 18 * density // wie das Grid-Icon
+        val left = (width - size) / 2
+        val bottom = (height + size) / 2
+        val barW = size * 0.24f
+        val gap = (size - 3 * barW) / 2
+        paint.alpha = if (active) 255 else ICON_ALPHA
+        for ((i, h) in floatArrayOf(0.55f, 1f, 0.75f).withIndex()) {
+            val x = left + i * (barW + gap)
+            canvas.drawRoundRect(x, bottom - size * h, x + barW, bottom, barW * 0.25f, barW * 0.25f, paint)
+        }
+    }
+}

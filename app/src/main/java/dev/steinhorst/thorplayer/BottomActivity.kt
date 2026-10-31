@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.widget.FrameLayout
 
 /** Unterer Bildschirm: Icons oben, Touchpad (inkl. Doppeltippen = Titelwechsel), Steuerleiste unten. Nur im Zwei-Bildschirm-Modus. */
@@ -17,6 +18,7 @@ class BottomActivity : Activity() {
     private val displayManager by lazy { getSystemService(DisplayManager::class.java) }
     private val displayLogListener by lazy { displayChangeListener { Log.i(TAG, "bottom: $it") } }
     private lateinit var fluid: FluidView
+    private lateinit var idleShade: IdleShade
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -25,7 +27,7 @@ class BottomActivity : Activity() {
         val density = resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
 
-        setContentView(FrameLayout(this).apply {
+        val root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             // Ein zweiter Finger geht an dieselbe View wie der erste (wichtig fürs Zwei-Finger-Scrollen)
             isMotionEventSplittingEnabled = false
@@ -55,7 +57,9 @@ class BottomActivity : Activity() {
                 // Vorschau oberhalb der geöffneten Schublade
                 onPick = { fluid.burst(0.3f + Math.random().toFloat() * 0.4f, 0.2f) }
             }, FrameLayout.LayoutParams(-1, -1))
-        })
+        }
+        setContentView(root)
+        idleShade = IdleShade(this, root)
         displayManager.registerDisplayListener(displayLogListener, null)
         goFullscreen()
     }
@@ -64,6 +68,7 @@ class BottomActivity : Activity() {
         super.onResume()
         fluid.onResume()
         Log.i(TAG, "bottom: onResume ${screenInfo()}")
+        idleShade.resume()
     }
 
     override fun onPause() {
@@ -74,6 +79,7 @@ class BottomActivity : Activity() {
 
     override fun onDestroy() {
         displayManager.unregisterDisplayListener(displayLogListener)
+        idleShade.release()
         Log.i(TAG, "bottom: onDestroy")
         super.onDestroy()
     }
@@ -97,8 +103,15 @@ class BottomActivity : Activity() {
         if (hasFocus) goFullscreen()
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        AppState.keyHandler?.invoke(event) == true || super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        idleShade.onInput()
+        return AppState.keyHandler?.invoke(event) == true || super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        idleShade.onInput()
+        return super.dispatchTouchEvent(ev)
+    }
 
     /** Zurück darf diesen Bildschirm nicht schließen (Steuerung soll bleiben). */
     @Deprecated("Deprecated in Java")

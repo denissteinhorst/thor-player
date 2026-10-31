@@ -58,6 +58,20 @@ object MusicLibrary {
         }
     }
 
+    /** Titel und Interpret aus den Tags (null, wenn nicht vorhanden). Langsam – nur im Hintergrund aufrufen. */
+    fun tags(context: Context, uri: Uri): Pair<String?, String?> {
+        val r = MediaMetadataRetriever()
+        return try {
+            r.setDataSource(context, uri)
+            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.trim()?.takeIf { it.isNotEmpty() } to
+                r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.trim()?.takeIf { it.isNotEmpty() }
+        } catch (e: Exception) {
+            null to null
+        } finally {
+            r.release()
+        }
+    }
+
     private fun isAudio(mime: String, name: String) =
         mime.startsWith("audio/") || name.substringAfterLast('.', "").lowercase() in audioExtensions
 }

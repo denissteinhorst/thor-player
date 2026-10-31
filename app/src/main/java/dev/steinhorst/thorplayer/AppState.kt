@@ -142,6 +142,37 @@ object AppState {
         set(value) { audioPrefs?.edit()?.putFloat("fluid_level", value)?.apply() }
     const val DEFAULT_FLUID_INTENSITY = 0.5f
 
+    /** Farb-Preset des Spektrum-Analyzers (Index in [SpectrumPreset.ALL], gespeichert per Name). */
+    var spectrumPreset: Int
+        get() = audioPrefs?.getString("spectrum_preset_name", null)
+            ?.let { name -> SpectrumPreset.ALL.indexOfFirst { it.name == name }.takeIf { it >= 0 } }
+            ?: SpectrumPreset.DEFAULT
+        set(value) { audioPrefs?.edit()?.putString("spectrum_preset_name", SpectrumPreset.ALL[value].name)?.apply() }
+
+    // --- Ruhezustand (siehe [Idle]): Visualisierung automatisch zeigen, Bildschirme dimmen/ausschalten ---
+
+    var eqAuto: Boolean
+        get() = audioPrefs?.getBoolean("eq_auto", true) ?: true
+        set(value) { audioPrefs?.edit()?.putBoolean("eq_auto", value)?.apply(); Idle.settingsChanged() }
+    /** Sekunden ohne Bedienung bis zur Visualisierung. */
+    var eqAutoDelay: Int
+        get() = audioPrefs?.getInt("eq_auto_delay", 15) ?: 15
+        set(value) { audioPrefs?.edit()?.putInt("eq_auto_delay", value)?.apply(); Idle.settingsChanged() }
+
+    var dimEnabled: Boolean
+        get() = audioPrefs?.getBoolean("dim_enabled", true) ?: true
+        set(value) { audioPrefs?.edit()?.putBoolean("dim_enabled", value)?.apply(); Idle.settingsChanged() }
+    var dimDelay: Int
+        get() = audioPrefs?.getInt("dim_delay", 30) ?: 30
+        set(value) { audioPrefs?.edit()?.putInt("dim_delay", value)?.apply(); Idle.settingsChanged() }
+
+    var offEnabled: Boolean
+        get() = audioPrefs?.getBoolean("off_enabled", false) ?: false
+        set(value) { audioPrefs?.edit()?.putBoolean("off_enabled", value)?.apply(); Idle.settingsChanged() }
+    var offDelay: Int
+        get() = audioPrefs?.getInt("off_delay", 300) ?: 300
+        set(value) { audioPrefs?.edit()?.putInt("off_delay", value)?.apply(); Idle.settingsChanged() }
+
     fun addExplorerListener(l: (Boolean) -> Unit) { explorerListeners += l }
     fun removeExplorerListener(l: (Boolean) -> Unit) { explorerListeners -= l }
 

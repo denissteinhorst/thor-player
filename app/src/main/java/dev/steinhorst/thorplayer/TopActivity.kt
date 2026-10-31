@@ -2,6 +2,8 @@ package dev.steinhorst.thorplayer
 
 import android.app.Activity
 import android.app.ActivityOptions
+import android.Manifest
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
@@ -12,6 +14,7 @@ import android.util.Log
 import android.view.Display
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 
@@ -27,6 +30,19 @@ class TopActivity : Activity(), TouchpadTarget {
     private lateinit var gridIcon: GridIconView
     private lateinit var controls: ControlsBar
     private lateinit var transport: TransportBar
+    private lateinit var spectrum: SpectrumView
+    private lateinit var spectrumIcon: SpectrumIconView
+    private lateinit var idleShade: IdleShade
+    /** Visualisierung wurde vom Ruhezustand eingeblendet (nicht per Icon). */
+    private var spectrumAuto = false
+    private val idleListener: () -> Unit = {
+        if (Idle.eqDue && spectrum.visibility != View.VISIBLE) {
+            showSpectrum(true)
+            spectrumAuto = true
+        } else if (!Idle.eqDue && spectrumAuto) {
+            showSpectrum(false)
+        }
+    }
     private val displayLogListener by lazy { displayChangeListener { Log.i(TAG, "top: $it") } }
 
     /** Explorer anstelle des Karussells ein-/ausblenden. */
@@ -90,10 +106,20 @@ class TopActivity : Activity(), TouchpadTarget {
         player.listener = { variant, state ->
             carousel.setPlayback(variant, state)
             grid.setPlayback(variant, state)
+            if (variant != null) announced = null
         }
         player.trackListener = { track, state ->
             explorer.setPlaying(track?.uri, state)
             if (track != null && state == RadioPlayer.State.BUFFERING) AppState.rememberTrack(track.uri)
+            if (track != null && state == RadioPlayer.State.BUFFERING) announceTrack(track)
+        }
+        player.streamTitleListener = { variant, title ->
+            // "Interpret - Titel"; der Sendername allein ist kein Lied
+            if (!title.equals(variant.station, ignoreCase = true) && !title.equals(variant.name, ignoreCase = true)) {
+                val parts = title.split(" - ", limit = 2)
+                if (parts.size == 2) spectrum.showTitle(parts[1].trim(), parts[0].trim())
+                else spectrum.showTitle(title, variant.station)
+            }
         }
         player.onRadioStep = { delta -> carousel.step(delta)?.let(player::play) }
         player.visibleTracks = { explorer.visibleTracks() }
@@ -101,13 +127,22 @@ class TopActivity : Activity(), TouchpadTarget {
         folderIcon = FolderIconView(this)
         gridIcon = GridIconView(this)
         controls = ControlsBar(this)
+        spectrum = SpectrumView(this).apply { visibility = View.GONE }
+        spectrumIcon = SpectrumIconView(this).apply { setOnClickListener { toggleSpectrum() } }
         root = FrameLayout(this).apply {
             addView(carousel, FrameLayout.LayoutParams(-1, -1))
             addView(grid, FrameLayout.LayoutParams(-1, -1))
             addView(explorer, FrameLayout.LayoutParams(-1, -1))
+            addView(spectrum, FrameLayout.LayoutParams(-1, -1))
         }
         setContentView(root)
         applyLayout()
+        idleShade = IdleShade(this, root)
+        Idle.eqAvailable = {
+            !isSwapped(true) && (spectrum.visibility != View.VISIBLE || spectrumAuto) &&
+                checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        }
+        Idle.addListener(idleListener)
         displayManager.registerDisplayListener(displayLogListener, null)
         AppState.addExplorerListener(explorerListener)
         AppState.addRootListener(rootListener)
@@ -121,18 +156,23 @@ class TopActivity : Activity(), TouchpadTarget {
     override fun onResume() {
         super.onResume()
         Log.i(TAG, "top: onResume ${screenInfo()}")
+        idleShade.resume()
         if (!isSwapped(true)) launchBottom()
     }
 
     override fun onPause() {
         super.onPause()
         player.saveResume()
+        showSpectrum(false)
         Log.i(TAG, "top: onPause")
     }
 
     override fun onDestroy() {
         displayManager.unregisterDisplayListener(displayListener)
         displayManager.unregisterDisplayListener(displayLogListener)
+        Idle.removeListener(idleListener)
+        Idle.eqAvailable = { false }
+        idleShade.release()
         AppState.removeGridListener(gridListener)
         AppState.removeExplorerListener(explorerListener)
         AppState.removeRootListener(rootListener)
@@ -182,6 +222,15 @@ class TopActivity : Activity(), TouchpadTarget {
             root.removeView(transport)
             root.removeView(controls)
         }
+        // Spektrum-Analyzer nur im Zwei-Bildschirm-Modus (Icon oben rechts, wo sonst das Ordner-Icon sitzt)
+        if (combined) {
+            showSpectrum(false)
+            root.removeView(spectrumIcon)
+        } else if (spectrumIcon.parent == null) {
+            root.addView(spectrumIcon, FrameLayout.LayoutParams(dp(64), dp(64), Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(12); marginEnd = dp(20)
+            })
+        }
         // Fokus-Markierung nur, wenn das Touchpad unten existiert
         explorer.focusByDefault = !combined
         grid.focusByDefault = !combined
@@ -194,6 +243,50 @@ class TopActivity : Activity(), TouchpadTarget {
         }
         AppState.lastSwapped = combined
         Log.i(TAG, "top: layout ${if (combined) "combined (single screen)" else "dual screen"}")
+    }
+
+    /** Neuer lokaler Titel: Tags im Hintergrund lesen und in der Visualisierung einblenden (Dateiname als Rückfall). */
+    private var announced: Uri? = null
+    /** Titel/Interpret des laufenden lokalen Titels (aus den Tags). */
+    private var nowPlaying: Pair<Uri, Pair<String, String?>>? = null
+
+    private fun announceTrack(track: MusicEntry) {
+        if (track.uri == announced) return
+        announced = track.uri
+        Thread {
+            val (title, artist) = MusicLibrary.tags(this, track.uri)
+            runOnUiThread {
+                if (player.currentTrack?.uri == track.uri) {
+                    val shown = title ?: displayName(track.name)
+                    nowPlaying = track.uri to (shown to artist)
+                    spectrum.showTitle(shown, artist)
+                }
+            }
+        }.start()
+    }
+
+    /** Dateiname ohne Endung und ohne angehängte Video-ID wie " [qIlr0VvuRiM]". */
+    private fun displayName(file: String) = file.substringBeforeLast('.').replace(Regex("""\s*\[[A-Za-z0-9_-]{11}]$"""), "")
+
+    private fun toggleSpectrum() {
+        if (spectrum.visibility == View.VISIBLE) return showSpectrum(false)
+        // Der Visualizer braucht die Mikrofon-Berechtigung, liest aber nur die eigene Wiedergabe
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) showSpectrum(true)
+        else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_SPECTRUM)
+    }
+
+    private fun showSpectrum(show: Boolean) {
+        if (show == (spectrum.visibility == View.VISIBLE)) return
+        Log.i(TAG, "top: spectrum ${if (show) "on" else "off"}")
+        spectrumIcon.active = show
+        if (!show) spectrumAuto = false
+        if (show) spectrum.start(player.audioSessionId) else spectrum.stop()
+        fade(spectrum, show)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_SPECTRUM && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) showSpectrum(true)
     }
 
     /** Zuletzt gespielten lokalen Titel pausiert bereitstellen, Warteschlange = sein Ordner bzw. die Lieblingstitel. */
@@ -212,40 +305,45 @@ class TopActivity : Activity(), TouchpadTarget {
     // --- Touchpad (unterer Bildschirm): steuert Explorer bzw. Karussell ---
 
     private val padExplorer get() = AppState.explorerOpen
+    /** Während die Visualisierung sichtbar ist, scrollt das Touchpad nichts darunter. */
+    private val padEq get() = spectrum.visibility == View.VISIBLE
     private val padGrid get() = AppState.gridOpen
 
     // Ein Finger: Karussell/Grid in alle Richtungen; im Explorer ohne Wirkung (dort zwei Finger)
     override fun padDragStart(horizontal: Boolean) = when {
-        padExplorer -> Unit
+        padEq || padExplorer -> Unit
         padGrid -> grid.focusDragStart()
         else -> carousel.extDragStart(horizontal)
     }
 
     override fun padDrag(dx: Float, dy: Float) = when {
-        padExplorer -> Unit
+        padEq || padExplorer -> Unit
         padGrid -> grid.focusDrag(dx, dy)
         else -> carousel.extDrag(dx, dy)
     }
 
     override fun padRelease(vx: Float, vy: Float) = when {
-        padExplorer || padGrid -> Unit
+        padEq || padExplorer || padGrid -> Unit
         else -> carousel.extRelease(vx, vy)
     }
 
     // Zwei Finger hoch/runter: überall vertikal scrollen
     override fun padScrollStart() = when {
+        padEq -> Unit
         padExplorer -> explorer.focusDragStart()
         padGrid -> grid.focusDragStart()
         else -> carousel.extDragStart(horizontal = false)
     }
 
     override fun padScroll(dy: Float) = when {
+        padEq -> Unit
         padExplorer -> explorer.focusDrag(dy)
         padGrid -> grid.focusDrag(0f, dy)
         else -> carousel.extDrag(0f, dy)
     }
 
     override fun padScrollRelease(vy: Float) = when {
+        padEq -> Unit
         padExplorer -> explorer.focusRelease(vy)
         padGrid -> Unit
         else -> carousel.extRelease(0f, vy)
@@ -386,12 +484,39 @@ class TopActivity : Activity(), TouchpadTarget {
         }
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean = handleKey(event) || super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        idleShade.onInput()
+        return handleKey(event) || super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        idleShade.onInput()
+        return super.dispatchTouchEvent(ev)
+    }
 
     // Spulen gilt immer dem laufenden lokalen Titel
-    override fun padHoldStart() = explorer.externalScrubStart()
-    override fun padHoldMove(fraction: Float) = explorer.externalScrubMove(fraction)
-    override fun padHoldEnd(commit: Boolean) = explorer.externalScrubEnd(commit)
+    // Bei sichtbarer Visualisierung erscheint dort die Titelanzeige mit Fortschritt
+    override fun padHoldStart(): Boolean {
+        if (!explorer.externalScrubStart()) return false
+        if (padEq) showScrub()
+        return true
+    }
+
+    override fun padHoldMove(fraction: Float) {
+        explorer.externalScrubMove(fraction)
+        if (padEq) showScrub()
+    }
+
+    override fun padHoldEnd(commit: Boolean) {
+        explorer.externalScrubEnd(commit)
+        spectrum.scrubEnd()
+    }
+
+    private fun showScrub() {
+        val track = player.currentTrack ?: return
+        val (title, artist) = nowPlaying?.takeIf { it.first == track.uri }?.second ?: (displayName(track.name) to null)
+        spectrum.showScrub(title, artist, explorer.scrubPositionMs, player.durationMs)
+    }
 
     override fun padEdgeEnabled() = padExplorer
 
@@ -445,3 +570,5 @@ class TopActivity : Activity(), TouchpadTarget {
         }
     }
 }
+
+private const val REQUEST_SPECTRUM = 43

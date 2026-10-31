@@ -32,6 +32,10 @@ class RadioPlayer(context: Context) {
 
     /** Radio: zum vorigen (-1) / nächsten (+1) Sender wechseln bzw. aktuellen (0) abspielen. */
     var onRadioStep: ((Int) -> Unit)? = null
+    /** Liedtitel aus dem laufenden Radiostream (ICY "StreamTitle", oft "Interpret - Titel"). */
+    var streamTitleListener: ((Variant, String) -> Unit)? = null
+    private val icy = IcyProxy { title -> current?.let { streamTitleListener?.invoke(it, title) } }
+
     /** Titel des gerade im Explorer angezeigten Ordners (für Shuffle ohne laufende Warteschlange). */
     var visibleTracks: (() -> List<MusicEntry>)? = null
 
@@ -72,6 +76,8 @@ class RadioPlayer(context: Context) {
     }
 
     private val audioManager = context.getSystemService(AudioManager::class.java)
+    /** Feste Audio-Session für alle Quellen, damit der Spektrum-Analyzer über Titelwechsel hinweg dranbleibt. */
+    val audioSessionId = audioManager.generateAudioSessionId()
     private val attributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
@@ -129,7 +135,7 @@ class RadioPlayer(context: Context) {
         current = variant
         currentTrack = null
         Log.i(TAG, "player: play ${variant.station} / ${variant.name} ${variant.url}")
-        start { setDataSource(variant.url) }
+        start { setDataSource(icy.wrap(variant.url)) }
     }
 
     /** Spielt [tracks] ab [index] nacheinander ab (bei Shuffle gemischt, Start-Titel zuerst). */
@@ -242,6 +248,7 @@ class RadioPlayer(context: Context) {
         setState(State.BUFFERING, force = true)
         player = MediaPlayer().apply {
             setAudioAttributes(attributes)
+            audioSessionId = this@RadioPlayer.audioSessionId
             applyAudio(this)
             setOnPreparedListener {
                 prepared = true
@@ -295,6 +302,7 @@ class RadioPlayer(context: Context) {
         saveResume()
         handler.removeCallbacks(saveTicker)
         stop()
+        icy.release()
         AppState.removeAudioListener(audioListener)
         listener = null
         trackListener = null
@@ -302,6 +310,7 @@ class RadioPlayer(context: Context) {
     }
 
     private fun releasePlayer() {
+        icy.stop()
         prepared = false
         player?.release()
         player = null

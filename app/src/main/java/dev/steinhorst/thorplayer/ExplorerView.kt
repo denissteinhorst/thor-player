@@ -392,6 +392,9 @@ class ExplorerView(
         refreshPlayingRow()
     }
 
+    /** Spul-Position bzw. Länge des laufenden Titels (für die Anzeige in der Visualisierung). */
+    val scrubPositionMs get() = scrubMs
+
     fun externalScrubEnd(commit: Boolean) {
         if (scrubbing) finishScrub(commit)
     }
