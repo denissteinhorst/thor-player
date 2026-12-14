@@ -24,7 +24,7 @@ import kotlin.math.sqrt
  * und weißen Spitzenwert-Kappen, die kurz stehen bleiben und dann herabfallen.
  * Liest das FFT der eigenen Audio-Session über [AudioFft] (Visualizer, braucht RECORD_AUDIO).
  */
-class SpectrumView(context: Context) : View(context) {
+class SpectrumView(context: Context, private val primary: Boolean = true) : View(context) {
 
     private val density = resources.displayMetrics.density
     private val barPaint = Paint()
@@ -88,9 +88,7 @@ class SpectrumView(context: Context) : View(context) {
     private val peakSpeed = FloatArray(BARS)
     private var lastFrame = 0L
 
-    init {
-        setBackgroundColor(Color.BLACK)
-    }
+    // Hintergrund malt [onDraw]: bei „Flüssigkeit“ durchsichtig, damit das Fluid darunter durchscheint
 
     /** Uhr statt Balken (braucht keinen Visualizer). */
     private var clock = false
@@ -161,6 +159,7 @@ class SpectrumView(context: Context) : View(context) {
         running = false
         AudioFft.unsubscribe(fftListener)
         bands.reset(); level.fill(0f); peak.fill(0f)
+        scenes.reset()
     }
 
     override fun onDetachedFromWindow() {
@@ -173,7 +172,8 @@ class SpectrumView(context: Context) : View(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         shaderKey = null
         val pad = PAD_DP * density
-        SpectrumPreset.measure(w, h, density)
+        // Nur die obere Visualisierung bestimmt die Lage der Randbalken für die Stick-LEDs
+        if (primary) SpectrumPreset.measure(w, h, density)
         val spacing = 14 * density
         val cols = ((w - 2 * pad) / spacing).toInt()
         val rows = ((h - 2 * pad) / spacing).toInt()
@@ -196,6 +196,7 @@ class SpectrumView(context: Context) : View(context) {
         val key = index to colors.toList()
         if (key == shaderKey) return
         shaderKey = key
+        currentColors = colors
         val w = width.toFloat()
         val h = height.toFloat()
         val direction = SpectrumPreset.direction(index)
@@ -207,6 +208,14 @@ class SpectrumView(context: Context) : View(context) {
         peakPaint.color = preset.peak
     }
 
+    /** Farben des Presets, für die der Verlauf zuletzt gebaut wurde (für die anderen Darstellungen). */
+    private var currentColors = IntArray(0)
+    /** Ring, Spiegel, Linie, Band und Partikel ([VizStyle]); Balken und Uhr malt diese Klasse selbst. */
+    private val scenes = VizScenes(density)
+
+    /** Darstellung, die diese Visualisierung gerade zeigt (oben bzw. unten eingestellt). */
+    private val style get() = if (primary) AppState.vizTopStyle else AppState.vizBottomStyle ?: VizStyle.BARS
+
     /** Zeitpunkt (System.nanoTime) und Stärke des letzten Bass-Pulses, für den Zoom. */
     @Volatile private var kickAt = 0L
     @Volatile private var kickAmp = 0f
@@ -214,6 +223,7 @@ class SpectrumView(context: Context) : View(context) {
     /** Bass-Puls von [StickLights] (beliebiger Thread): die Balken zoomen kurz radial heran. */
     fun bassKick(power: Float, punch: Float = 0f) {
         if (!AppState.spectrumBassZoom) return
+        scenes.kick(power, punch)
         // Großer Sprung (Wucht): bis doppelt so weit
         kickAmp = (0.5f + 0.5f * sqrt(power.coerceIn(0f, 1f))) * (1f + punch.coerceIn(0f, 1f))
         kickAt = System.nanoTime()
@@ -235,11 +245,13 @@ class SpectrumView(context: Context) : View(context) {
         updateColors()
 
         val preset = SpectrumPreset.ALL[AppState.activePreset]
+        val style = style
+        if (clock || style != VizStyle.FLUID) canvas.drawColor(Color.BLACK)
         // Bass-Zoom nur fürs Spektrum (nicht Uhr, Titel, Spulen): Raster und Balken um die Mitte vergrößert
         val zoom = if (clock) 0f else kickZoom(now)
         val zoomed = zoom > 0f
         if (zoomed) { canvas.save(); canvas.scale(1f + zoom, 1f + zoom, width / 2f, height / 2f) }
-        preset.grid?.let {
+        if (!clock && style != VizStyle.FLUID) preset.grid?.let {
             gridPaint.color = it
             canvas.drawPoints(gridDots, gridPaint)
             gridPaint.color = preset.axis
@@ -247,6 +259,9 @@ class SpectrumView(context: Context) : View(context) {
         }
         when {
             clock -> drawClock(canvas)
+            style == VizStyle.FLUID -> {}
+            style != VizStyle.BARS -> scenes.draw(style, canvas, width, height, level, peak, dt, currentColors,
+                SpectrumPreset.direction(AppState.activePreset), barPaint.shader, preset, ::drawGlow)
             preset.solid -> drawSolidBars(canvas)
             else -> drawSegmentedBars(canvas)
         }
@@ -321,7 +336,16 @@ class SpectrumView(context: Context) : View(context) {
         }
         ghostPaint.shader = barPaint.shader
 
-        drawGlow(canvas, pad, slot, barW, bottom, segments, step)
+        // Etwas breiter als die Balken, damit das Licht auch in die Lücken fällt
+        val extra = (slot - barW) / 2 + slot * 0.1f
+        drawGlow(canvas) { gc ->
+            for (b in 0 until BARS) {
+                val lit = (level[b] * segments).toInt()
+                if (lit == 0) continue
+                val left = pad + b * slot + (slot - barW) / 2
+                gc.drawRect(left - extra, bottom - lit * step, left + barW + extra, bottom, barPaint)
+            }
+        }
 
         val fade = max(4, (segments * GHOST_FADE).toInt())
         for (b in 0 until BARS) {
@@ -344,7 +368,8 @@ class SpectrumView(context: Context) : View(context) {
         }
     }
 
-    private fun drawGlow(canvas: Canvas, pad: Float, slot: Float, barW: Float, bottom: Float, segments: Int, step: Float) {
+    /** Weiches Glühen: [paint] malt in die kleine Glühfläche (in Bildschirm-Koordinaten), die dann weichgezeichnet wird. */
+    private fun drawGlow(canvas: Canvas, paint: (Canvas) -> Unit) {
         val gw = max(1, width / GLOW_SCALE)
         val gh = max(1, height / GLOW_SCALE)
         var bmp = glowBitmap
@@ -357,14 +382,7 @@ class SpectrumView(context: Context) : View(context) {
         }
         val gc = glowCanvas ?: return
         gc.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
-        // Etwas breiter als die Balken, damit das Licht auch in die Lücken fällt
-        val extra = (slot - barW) / 2 + slot * 0.1f
-        for (b in 0 until BARS) {
-            val lit = (level[b] * segments).toInt()
-            if (lit == 0) continue
-            val left = pad + b * slot + (slot - barW) / 2
-            gc.drawRect(left - extra, bottom - lit * step, left + barW + extra, bottom, barPaint)
-        }
+        paint(gc)
         bmp.getPixels(glowPixels, 0, gw, 0, 0, gw, gh)
         repeat(2) {
             boxBlur(glowPixels, glowTmp, gw, gh, GLOW_RADIUS, horizontal = true)

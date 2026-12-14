@@ -29,6 +29,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
@@ -202,8 +203,11 @@ class ColorDrawer(context: Context) : View(context) {
 
     private val vizPage: Page = Page("Visualisierung") {
         listOf(
-            Header("Bildschirme"),
-            group(Toggle(null, "Unteren Bildschirm einbeziehen", { AppState.vizBottom }) { AppState.vizBottom = it }),
+            Header("Darstellung"),
+            group(
+                Link(null, "Oben", AppState.vizTopStyle.label) { vizTopPage },
+                Link(null, "Unten", vizBottomName()) { vizBottomPage },
+            ),
             Header("Farbprofil"),
             group(Swatches(AppState.spectrumPreset) { i ->
                 // Ein zweiter Tipp auf „Eigenes“ (oder der erste) öffnet seine Farben
@@ -217,6 +221,39 @@ class ColorDrawer(context: Context) : View(context) {
                 Link(null, "Automatisch anzeigen", if (AppState.eqAuto) formatSeconds(AppState.eqAutoDelay) else "Nie") { autoPage },
             ),
         )
+    }
+
+    private val vizTopPage: Page = Page("Oben") {
+        listOf(
+            Gap(dp(4f)),
+            group(*VizStyle.values().map { st ->
+                Choice(st.label, AppState.vizTopStyle == st) { AppState.vizTopStyle = st }
+            }.toTypedArray()),
+            Footer("Alle Darstellungen nutzen das gewählte Farbprofil."),
+        )
+    }
+
+    private val vizBottomPage: Page = Page("Unten") {
+        val on = AppState.vizBottom
+        val st = AppState.vizBottomStyle
+        listOf(
+            Gap(dp(4f)),
+            group(
+                Choice("Nur Touchpad", !on) { AppState.vizBottom = false },
+            ),
+            Header("Darstellung"),
+            group(*VizStyle.values().map { s ->
+                val sel = on && (st == s || st == null && s == VizStyle.FLUID)
+                Choice(s.label, sel) { AppState.vizBottom = true; AppState.vizBottomStyle = s }
+            }.toTypedArray()),
+            Footer("Die Darstellung läuft unten, solange oben die Visualisierung zu sehen ist. Sonst bleibt die Flüssigkeit, " +
+                "das Touchpad ist immer bedienbar."),
+        )
+    }
+
+    private fun vizBottomName() = when {
+        !AppState.vizBottom -> "Nur Touchpad"
+        else -> (AppState.vizBottomStyle ?: VizStyle.FLUID).label
     }
 
     private val customPage: Page = Page("Eigenes Profil") {
@@ -245,7 +282,7 @@ class ColorDrawer(context: Context) : View(context) {
                 Toggle(null, "Wellen im Takt", { AppState.stickTouchpad }) { AppState.stickTouchpad = it; if (it) ensureAudio() },
                 Toggle(null, "Bass-Schlag", { AppState.fluidBassZoom }) { AppState.fluidBassZoom = it; if (it) ensureAudio() },
             ),
-            Footer("Der Party-Modus schaltet beides ein. Wirkt nur, wenn der untere Bildschirm einbezogen ist."),
+            Footer("Der Party-Modus schaltet beides ein. Wirkt nicht bei Visualisierung, Unten: „Nur Touchpad“."),
         )
     }
 
@@ -414,6 +451,7 @@ class ColorDrawer(context: Context) : View(context) {
 
     private fun changedPage(dir: Int) {
         resetArmed = false
+        pageScroll = 0f
         pageDir = dir
         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         pageAnimator?.cancel()
@@ -428,7 +466,17 @@ class ColorDrawer(context: Context) : View(context) {
     // --- Anordnung ---
 
     private class Placed(val row: Row, val top: Float, val bottom: Float)
-    private class Laid(val rows: List<Placed>, val groups: List<RectF>, val texts: List<Triple<Block, Float, Float>>)
+    private class Laid(val rows: List<Placed>, val groups: List<RectF>, val texts: List<Triple<Block, Float, Float>>, val bottom: Float)
+
+    /** Seite nach oben geschoben (px), wenn sie länger ist als der Platz unter der Titelzeile. */
+    private var pageScroll = 0f
+    private var downScroll = 0f
+    /** Oberkante des Seiteninhalts, verschoben um [pageScroll]. */
+    private val pageTop get() = contentTop - pageScroll
+    private fun maxScroll(): Float {
+        val laid = layout(page, contentTop)
+        return max(0f, laid.bottom + dp(16f) - height)
+    }
 
     private fun rowHeight(r: Row) = when (r) {
         is Wheel -> dp(160f)
@@ -465,7 +513,7 @@ class ColorDrawer(context: Context) : View(context) {
                 groups += RectF(left, gTop, right, y)
             }
         }
-        return Laid(rows, groups, texts)
+        return Laid(rows, groups, texts, y)
     }
 
     // --- Zeichnen ---
@@ -544,7 +592,9 @@ class ColorDrawer(context: Context) : View(context) {
         canvas.save()
         canvas.translate((1f - pageT) * dp(36f) * pageDir, 0f)
         drawNav(canvas, a)
-        val laid = layout(page, contentTop)
+        canvas.save()
+        canvas.clipRect(0f, contentTop, width.toFloat(), height.toFloat())
+        val laid = layout(page, pageTop)
         for (g in laid.groups) {
             groupPaint.alpha = (255 * a).toInt()
             canvas.drawRoundRect(g, groupR, groupR, groupPaint)
@@ -560,6 +610,7 @@ class ColorDrawer(context: Context) : View(context) {
             }
             drawRow(canvas, p, a)
         }
+        canvas.restore()
         canvas.restore()
     }
 
@@ -787,7 +838,7 @@ class ColorDrawer(context: Context) : View(context) {
     // --- Berührung ---
 
     /** *_PENDING: Finger auf Regler bzw. Farbrad, aber noch unklar, ob gewählt oder zugeklappt wird. */
-    private enum class Mode { NONE, DRAG, SLIDER_PENDING, SLIDER, WHEEL_PENDING, WHEEL, OUTSIDE }
+    private enum class Mode { NONE, DRAG, SLIDER_PENDING, SLIDER, WHEEL_PENDING, WHEEL, OUTSIDE, SCROLL }
     private var mode = Mode.NONE
     private val dragging get() = mode == Mode.DRAG
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
@@ -805,7 +856,7 @@ class ColorDrawer(context: Context) : View(context) {
     private val isHalf get() = abs(progress - half) < 0.001f
 
     private fun rowAt(x: Float, y: Float): Placed? =
-        if (x < left || x > right) null else layout(page, contentTop).rows.firstOrNull { y >= it.top && y < it.bottom }
+        if (x < left || x > right || y < contentTop) null else layout(page, pageTop).rows.firstOrNull { y >= it.top && y < it.bottom }
 
     /** Farbrad unter dem Finger: Zeile und (beim Doppel-Farbrad) Seite. */
     private fun wheelAt(x: Float, y: Float): Boolean {
@@ -859,6 +910,7 @@ class ColorDrawer(context: Context) : View(context) {
                 animator?.cancel()
                 downX = x; downY = y
                 downProgress = progress
+                downScroll = pageScroll
                 moved = false
                 active = null
                 velocity = VelocityTracker.obtain().also { it.addMovement(e) }
@@ -882,7 +934,11 @@ class ColorDrawer(context: Context) : View(context) {
                         else -> Mode.SLIDER
                     }
                 }
+                // Lange Seite: senkrecht im Inhalt scrollen; nach unten nur zuklappen, wenn schon ganz oben
+                if (moved && mode == Mode.DRAG && isOpen && downY > contentTop && maxScroll() > 0f &&
+                    abs(y - downY) > abs(x - downX) && (y < downY || pageScroll > 0f)) mode = Mode.SCROLL
                 when (mode) {
+                    Mode.SCROLL -> { pageScroll = (downScroll + downY - y).coerceIn(0f, maxScroll()); invalidate() }
                     Mode.DRAG -> if (moved) progress = (downProgress + (downY - y) / (panelHeight - grabHeight)).coerceIn(0f, 1f)
                     Mode.WHEEL -> wheel(x, y, preview = false)
                     Mode.SLIDER -> slide(x)

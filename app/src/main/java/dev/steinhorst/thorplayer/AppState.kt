@@ -203,10 +203,32 @@ object AppState {
         get() = audioPrefs?.getBoolean("fluid_bass_zoom", true) ?: true
         set(value) { audioPrefs?.edit()?.putBoolean("fluid_bass_zoom", value)?.apply() }
 
-    /** Der untere Bildschirm reagiert auf die Musik (Wellen, Bass-Schlag); aus = er bleibt ruhig. */
+    /** Der untere Bildschirm reagiert auf die Musik (Wellen, Bass-Schlag bzw. [vizBottomStyle]); aus = er bleibt ruhig. */
     var vizBottom: Boolean
         get() = audioPrefs?.getBoolean("viz_bottom", true) ?: true
-        set(value) { audioPrefs?.edit()?.putBoolean("viz_bottom", value)?.apply() }
+        set(value) { audioPrefs?.edit()?.putBoolean("viz_bottom", value)?.apply(); notifyViz() }
+
+    /** Darstellung der Visualisierung oben. */
+    var vizTopStyle: VizStyle
+        get() = VizStyle.byName(audioPrefs?.getString("viz_top_style", null)) ?: VizStyle.BARS
+        set(value) { audioPrefs?.edit()?.putString("viz_top_style", value.name)?.apply(); notifyViz() }
+    /** Darstellung unten, solange oben die Visualisierung läuft; null = wie [VizStyle.FLUID]. */
+    var vizBottomStyle: VizStyle?
+        get() = VizStyle.byName(audioPrefs?.getString("viz_bottom_style", null))
+        set(value) { audioPrefs?.edit()?.putString("viz_bottom_style", value?.name)?.apply(); notifyViz() }
+
+    /** Audio-Session der laufenden Visualisierung oben (0 = keine, auch bei der Uhr); der untere Bildschirm folgt ihr. */
+    var vizSession = 0
+        private set
+    fun setVizSession(session: Int) {
+        if (vizSession == session) return
+        vizSession = session
+        notifyViz()
+    }
+    private val vizListeners = mutableListOf<() -> Unit>()
+    fun addVizListener(l: () -> Unit) { vizListeners += l }
+    fun removeVizListener(l: () -> Unit) { vizListeners -= l }
+    private fun notifyViz() = vizListeners.toList().forEach { it() }
 
     /** Eigenes Farbprofil der Visualisierung: Farbe links und rechts (die Sticks übernehmen sie). */
     var customLeft: Int

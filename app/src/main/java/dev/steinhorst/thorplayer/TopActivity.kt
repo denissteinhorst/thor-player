@@ -31,6 +31,28 @@ class TopActivity : Activity(), TouchpadTarget {
     private lateinit var controls: ControlsBar
     private lateinit var transport: TransportBar
     private lateinit var spectrum: SpectrumView
+    /** „Flüssigkeit“ als Darstellung oben: liegt unter der (dann durchsichtigen) Visualisierung. */
+    private lateinit var fluid: FluidView
+    private lateinit var quickMenu: VizQuickMenu
+    /** Langer Druck auf Visualisierung oder Uhr: Schnellmenü (Startpunkt des Fingers). */
+    private var pressX = 0f
+    private var pressY = 0f
+    private val longPress = Runnable {
+        if (spectrum.visibility == View.VISIBLE && !quickMenu.isOpen) quickMenu.open()
+    }
+    /** Karussell, Raster und Explorer; ausgeblendet, solange das Fluid läuft (es liegt hinter dem Fenster). */
+    private lateinit var content: FrameLayout
+    @Volatile private var fluidOn = false
+    private val vizListener: () -> Unit = { updateFluid() }
+    private val fluidTarget = object : StickLights.FluidTarget {
+        override fun waves() = fluidOn
+        override fun bass() = fluidOn && AppState.spectrumBassZoom
+        override fun wave(left: Boolean, color: Int, power: Float, bass: Boolean, width: Float, punch: Float) =
+            fluid.wave(left, if (left) 0.42f else 0.58f, color, power, bass, width, punch)
+        override fun flow(left: Boolean, color: Int, amount: Float) = fluid.flow(left, if (left) 0.42f else 0.58f, color, amount)
+        override fun levels(treble: Float) = fluid.levels(treble)
+        override fun bassKick(power: Float, punch: Float) = fluid.bassKick(power, punch)
+    }
     private lateinit var spectrumIcon: SpectrumIconView
     private lateinit var clockIcon: ClockIconView
     /** Die Visualisierung zeigt gerade die Uhr statt der Balken. */
@@ -156,12 +178,25 @@ class TopActivity : Activity(), TouchpadTarget {
         spectrum = SpectrumView(this).apply { visibility = View.GONE; setOnTouchListener { _, _ -> true } }
         spectrumIcon = SpectrumIconView(this).apply { setOnClickListener { toggleSpectrum(clock = false) } }
         clockIcon = ClockIconView(this).apply { setOnClickListener { toggleSpectrum(clock = true) } }
-        root = FrameLayout(this).apply {
+        fluid = FluidView(this).apply { visibility = View.GONE }
+        content = FrameLayout(this).apply {
             addView(carousel, FrameLayout.LayoutParams(-1, -1))
             addView(grid, FrameLayout.LayoutParams(-1, -1))
             addView(explorer, FrameLayout.LayoutParams(-1, -1))
+        }
+        root = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(fluid, FrameLayout.LayoutParams(-1, -1))
+            addView(content, FrameLayout.LayoutParams(-1, -1))
             addView(spectrum, FrameLayout.LayoutParams(-1, -1))
         }
+        quickMenu = VizQuickMenu(this, bottom = false).apply {
+            // Von der Uhr auf die gewählte Darstellung wechseln
+            onStylePicked = { if (spectrum.visibility == View.VISIBLE && spectrumClock) toggleSpectrum(clock = false) }
+        }
+        root.addView(quickMenu, FrameLayout.LayoutParams(-1, -1))
+        StickLights.fluids += fluidTarget
+        AppState.addVizListener(vizListener)
         setContentView(root)
         // Die Visualisierung füllt root; ihre Lage braucht StickLights auch, solange sie ausgeblendet ist
         root.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
@@ -192,6 +227,7 @@ class TopActivity : Activity(), TouchpadTarget {
         super.onResume()
         Log.i(TAG, "top: onResume ${screenInfo()}")
         idleShade.resume()
+        fluid.onResume()
         if (!isSwapped(true)) launchBottom()
     }
 
@@ -199,6 +235,8 @@ class TopActivity : Activity(), TouchpadTarget {
         super.onPause()
         player.saveResume()
         showSpectrum(false)
+        quickMenu.close()
+        fluid.onPause()
         Log.i(TAG, "top: onPause")
     }
 
@@ -210,6 +248,9 @@ class TopActivity : Activity(), TouchpadTarget {
         AppState.removeQuitListener(quitListener)
         Idle.eqAvailable = { false }
         AppState.setSpectrumVisible(false)
+        AppState.setVizSession(0)
+        StickLights.fluids -= fluidTarget
+        AppState.removeVizListener(vizListener)
         idleShade.release()
         AppState.removeGridListener(gridListener)
         AppState.removeExplorerListener(explorerListener)
@@ -329,6 +370,22 @@ class TopActivity : Activity(), TouchpadTarget {
         else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_SPECTRUM)
     }
 
+    /** Fluid oben zeigen, solange die Visualisierung (nicht die Uhr) mit „Flüssigkeit“ läuft. */
+    private fun updateFluid() {
+        val on = AppState.vizSession != 0 && AppState.vizTopStyle == VizStyle.FLUID && !AppState.quietMode
+        if (on == fluidOn) return
+        Log.i(TAG, "top: fluid ${if (on) "on" else "off"}")
+        fluidOn = on
+        if (on) {
+            fluid.clear()
+            fluid.visibility = View.VISIBLE
+            content.visibility = View.INVISIBLE
+        } else {
+            fluid.visibility = View.GONE
+            content.visibility = View.VISIBLE
+        }
+    }
+
     private fun showSpectrum(show: Boolean, clock: Boolean = false) {
         val visible = spectrum.visibility == View.VISIBLE
         if (!show && !visible) return
@@ -336,7 +393,7 @@ class TopActivity : Activity(), TouchpadTarget {
         Log.i(TAG, "top: ${if (clock) "clock" else "spectrum"} ${if (show) "on" else "off"}")
         spectrumIcon.active = show && !clock
         clockIcon.active = show && clock
-        if (!show) spectrumAuto = false
+        if (!show) { spectrumAuto = false; quickMenu.close() }
         spectrum.stop()
         if (show) {
             spectrumClock = clock
@@ -344,6 +401,8 @@ class TopActivity : Activity(), TouchpadTarget {
         }
         if (show != visible) fade(spectrum, show)
         AppState.setSpectrumVisible(show)
+        AppState.setVizSession(if (show && !clock) player.audioSessionId else 0)
+        updateFluid()
         // Icons bleiben erst stehen und verschwinden nach ein paar Sekunden; ein Tipp holt sie zurück
         root.removeCallbacks(hideOverlayIcons)
         showOverlayIcons(true)
@@ -562,6 +621,7 @@ class TopActivity : Activity(), TouchpadTarget {
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         idleShade.onInput()
+        trackLongPress(ev)
         val handled = super.dispatchTouchEvent(ev)
         // Erst nach dem Zustellen einblenden, damit derselbe Tipp kein Icon auslöst
         if (ev.actionMasked == MotionEvent.ACTION_DOWN && spectrum.visibility == View.VISIBLE) {
@@ -570,6 +630,23 @@ class TopActivity : Activity(), TouchpadTarget {
             root.postDelayed(hideOverlayIcons, OVERLAY_ICONS_MS)
         }
         return handled
+    }
+
+    private fun trackLongPress(ev: MotionEvent) {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                root.removeCallbacks(longPress)
+                if (spectrum.visibility == View.VISIBLE && !quickMenu.isOpen) {
+                    pressX = ev.x; pressY = ev.y
+                    root.postDelayed(longPress, LONG_PRESS_MS)
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop
+                if (Math.abs(ev.x - pressX) > slop || Math.abs(ev.y - pressY) > slop) root.removeCallbacks(longPress)
+            }
+            else -> root.removeCallbacks(longPress)
+        }
     }
 
     private val hideOverlayIcons = Runnable { if (spectrum.visibility == View.VISIBLE) showOverlayIcons(false) }
@@ -697,3 +774,5 @@ class TopActivity : Activity(), TouchpadTarget {
 private const val REQUEST_SPECTRUM = 43
 /** So lange bleiben die Icons über Uhr/EQ nach einem Tipp sichtbar. */
 private const val OVERLAY_ICONS_MS = 5000L
+/** So lange drücken, bis das Schnellmenü der Visualisierung aufgeht. */
+private const val LONG_PRESS_MS = 600L

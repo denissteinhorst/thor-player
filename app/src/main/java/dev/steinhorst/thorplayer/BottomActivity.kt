@@ -19,6 +19,11 @@ class BottomActivity : Activity() {
     private val displayManager by lazy { getSystemService(DisplayManager::class.java) }
     private val displayLogListener by lazy { displayChangeListener { Log.i(TAG, "bottom: $it") } }
     private lateinit var fluid: FluidView
+    private lateinit var quickMenu: VizQuickMenu
+    /** Gewählte Darstellung ([AppState.vizBottomStyle]), solange oben die Visualisierung läuft; liegt über dem Fluid. */
+    private lateinit var viz: SpectrumView
+    @Volatile private var vizShownSession = 0
+    private val vizListener: () -> Unit = { updateViz() }
     private lateinit var idleShade: IdleShade
     private lateinit var controls: FrameLayout
     private val hideControls = Runnable { if (controlsMayHide()) showControls(false) }
@@ -30,6 +35,7 @@ class BottomActivity : Activity() {
     /** Party-/Ruhe-Modus und Einstellungen: Ausblenden neu planen, Fluid zeigen oder ruhig stellen. */
     private val modeListener: () -> Unit = {
         if (!AppState.stickTouchpad) fluid.clear()
+        updateViz()
         fluid.visibility = if (AppState.quietMode && !AppState.quietBottomEffect) View.INVISIBLE else View.VISIBLE
         showControls(true)
         scheduleHide()
@@ -65,10 +71,15 @@ class BottomActivity : Activity() {
             // Flüssigkeits-Effekt ganz unten, gespeist vom Touchpad darüber
             fluid = FluidView(context)
             addView(fluid, FrameLayout.LayoutParams(-1, -1))
+            // Visualisierung unten: nimmt keine Berührung an, das Touchpad darüber bleibt bedienbar
+            viz = SpectrumView(context, primary = false).apply { visibility = View.GONE; alpha = 0f }
+            addView(viz, FrameLayout.LayoutParams(-1, -1))
             // Touchpad liegt unter allen Buttons; Fadenkreuz nur im freien Bereich zwischen Buttons und Steuerleiste
             val touchpad = TouchpadView(context).apply {
                 setPadding(0, dp(88), 0, dp(120))
                 onRawTouch = fluid::touch
+                // Langer Druck, solange unten eine Visualisierung läuft: Schnellmenü
+                onLongPress = { (vizShownSession != 0 || fluidIsViz()).also { if (it) quickMenu.open() } }
             }
             addView(touchpad, FrameLayout.LayoutParams(-1, -1))
             // Icons und Steuerleiste gemeinsam, damit sie sich bei Visualisierung/Uhr oben ausblenden lassen
@@ -93,20 +104,17 @@ class BottomActivity : Activity() {
                 onPick = { fluid.burst(0.3f + Math.random().toFloat() * 0.4f, 0.2f) }
                 handOff = touchpad
             }, FrameLayout.LayoutParams(-1, -1))
+            quickMenu = VizQuickMenu(context, bottom = true)
+            addView(quickMenu, FrameLayout.LayoutParams(-1, -1))
         }
         setContentView(root)
         // Wellen der Stick-Beleuchtung: links sitzt der Stick höher (Höhe in Anteilen des Touchpads)
         // Direkt vom Stick-Thread (die Tupfer-Warteschlange ist threadsicher), ohne Umweg über den Haupt-Thread
-        // Nur wenn der untere Bildschirm in die Visualisierung einbezogen ist
-        StickLights.onWave = { left, color, power, bass, width, punch ->
-            if (AppState.vizBottom) fluid.wave(left, stickY(left), color, power, bass, width, punch)
-        }
-        StickLights.onLevels = { treble -> if (AppState.vizBottom) fluid.levels(treble) }
-        StickLights.onFlow = { left, color, amount -> if (AppState.vizBottom) fluid.flow(left, stickY(left), color, amount) }
-        StickLights.onFluidBass = { power, punch -> if (AppState.vizBottom) fluid.bassKick(power, punch) }
+        StickLights.fluids += fluidTarget
         idleShade = IdleShade(this, root)
         AppState.addSpectrumListener(spectrumListener)
         AppState.addModeListener(modeListener)
+        AppState.addVizListener(vizListener)
         AppState.addQuitListener(quitListener)
         modeListener()
         displayManager.registerDisplayListener(displayLogListener, null)
@@ -131,11 +139,9 @@ class BottomActivity : Activity() {
         idleShade.release()
         AppState.removeSpectrumListener(spectrumListener)
         AppState.removeModeListener(modeListener)
+        AppState.removeVizListener(vizListener)
         AppState.removeQuitListener(quitListener)
-        StickLights.onWave = null
-        StickLights.onLevels = null
-        StickLights.onFlow = null
-        StickLights.onFluidBass = null
+        StickLights.fluids -= fluidTarget
         Log.i(TAG, "bottom: onDestroy")
         super.onDestroy()
     }
@@ -193,6 +199,44 @@ class BottomActivity : Activity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         Log.i(TAG, "bottom: key down ${keyName(keyCode)}")
         return super.onKeyDown(keyCode, event)
+    }
+
+    /** Darstellung unten zeigen, solange oben die Visualisierung läuft und unten eine gewählt ist; sonst wieder das Fluid. */
+    private fun updateViz() {
+        val session = AppState.vizSession
+        val style = AppState.vizBottomStyle
+        val show = session != 0 && AppState.vizBottom && style != null && style != VizStyle.FLUID && !AppState.quietMode
+        val target = if (show) session else 0
+        if (!show && !fluidIsViz()) quickMenu.close()
+        if (target == vizShownSession) return
+        Log.i(TAG, "bottom: viz ${AppState.vizBottomStyle} ${if (show) "on" else "off"}")
+        vizShownSession = target
+        viz.stop()
+        viz.animate().cancel()
+        if (show) {
+            viz.start(session)
+            viz.visibility = View.VISIBLE
+            viz.animate().alpha(1f).setDuration(400).start()
+        } else {
+            viz.animate().alpha(0f).setDuration(300).withEndAction { viz.visibility = View.GONE }.start()
+        }
+    }
+
+    /** Unten ist „Flüssigkeit“ gewählt und oben läuft die Visualisierung: das Fluid spielt dann mit, wie eine Darstellung. */
+    private fun fluidIsViz() = AppState.vizSession != 0 && AppState.vizBottom && !AppState.quietMode &&
+        AppState.vizBottomStyle.let { it == null || it == VizStyle.FLUID }
+
+    /** Musik fürs Fluid bzw. den Bass-Zoom der Darstellung darüber; ohne Visualisierung oben gelten die Touchpad-Schalter. */
+    private val fluidTarget = object : StickLights.FluidTarget {
+        override fun waves() = AppState.vizBottom && vizShownSession == 0 && (AppState.stickTouchpad || fluidIsViz())
+        override fun bass() = if (vizShownSession != 0) AppState.spectrumBassZoom
+            else AppState.vizBottom && (AppState.fluidBassZoom || fluidIsViz() && AppState.spectrumBassZoom)
+        override fun wave(left: Boolean, color: Int, power: Float, bass: Boolean, width: Float, punch: Float) =
+            fluid.wave(left, stickY(left), color, power, bass, width, punch)
+        override fun flow(left: Boolean, color: Int, amount: Float) = fluid.flow(left, stickY(left), color, amount)
+        override fun levels(treble: Float) = fluid.levels(treble)
+        override fun bassKick(power: Float, punch: Float) =
+            if (vizShownSession != 0) viz.bassKick(power, punch) else fluid.bassKick(power, punch)
     }
 
     /** Höhe der Sticks neben dem Touchpad (Anteil von oben): links sitzt der Stick höher. */

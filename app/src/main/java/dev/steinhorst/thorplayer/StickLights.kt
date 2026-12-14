@@ -89,20 +89,28 @@ object StickLights {
     private val shownColor = intArrayOf(Color.WHITE, Color.WHITE)
 
     /**
-     * Welle auf dem Touchpad bei einem Ausschlag (gesetzt von der BottomActivity, aufgerufen auf dem Stick-Thread):
-     * links/rechts, Farbe des Sticks, Stärke 0..1, Bass (sonst Höhen).
+     * Ein Fluid, das die Musik bekommt: unten das Touchpad, oben die Visualisierung „Flüssigkeit“.
+     * Alle Aufrufe kommen auf dem Stick-Thread.
      */
-    @Volatile var onWave: ((left: Boolean, color: Int, power: Float, bass: Boolean, width: Float, punch: Float) -> Unit)? = null
+    interface FluidTarget {
+        /** Wellen, Strom und Flimmern im Takt gerade erwünscht. */
+        fun waves(): Boolean
+        /** Bass-Schlag gerade erwünscht. */
+        fun bass(): Boolean
+        /** Welle bei einem Ausschlag: links/rechts, Farbe, Stärke 0..1, Bass (sonst Höhen), Breite, Wucht. */
+        fun wave(left: Boolean, color: Int, power: Float, bass: Boolean, width: Float, punch: Float)
+        fun flow(left: Boolean, color: Int, amount: Float)
+        fun levels(treble: Float)
+        fun bassKick(power: Float, punch: Float)
+    }
+    val fluids = java.util.concurrent.CopyOnWriteArrayList<FluidTarget>()
+    private fun fluidWaves() = fluids.any { it.waves() }
     /** Bass-Puls mit Stärke 0..1 (für den Zoom der Visualisierung oben), aufgerufen auf dem Stick-Thread. */
     @Volatile var onBass: ((power: Float, punch: Float) -> Unit)? = null
-    /** Dasselbe für den Zoom des Fluids unten. */
-    @Volatile var onFluidBass: ((power: Float, punch: Float) -> Unit)? = null
-    /** Leiser Bass-Strom bei jedem FFT (links/rechts, Farbe, Menge 0..1), damit auch schwacher Bass im Fluid zu sehen ist. */
-    @Volatile var onFlow: ((left: Boolean, color: Int, amount: Float) -> Unit)? = null
     /** Bass-Balken beim letzten FFT, für den Anstieg im Strom. */
     private var flowPrev = 0f
-    /** Höhen-Pegel (0..1) bei jedem FFT, fürs Flimmern des Leuchtens auf dem Touchpad. */
-    @Volatile var onLevels: ((treble: Float) -> Unit)? = null
+    /** Farben der Fluid-Wellen: immer aus dem Farbprofil der Visualisierung (auch wenn die Sticks eigene Farben haben). */
+    private val fluidColor = intArrayOf(Color.WHITE, Color.WHITE)
 
     @Volatile private var previewAt = 0L
     private var lastTick = 0L
@@ -198,7 +206,7 @@ object StickLights {
         lastTick = now
         val leds = ledsOn()
         // Die Auswertung läuft, sobald einer sie braucht: LEDs, Fluid-Wellen oder einer der Bass-Zooms
-        val wanted = leds || AppState.stickTouchpad || AppState.spectrumBassZoom || AppState.fluidBassZoom
+        val wanted = leds || AppState.spectrumBassZoom || fluids.any { it.waves() || it.bass() }
         val p = player
         // Auch beim Puffern (Titelwechsel) dranbleiben, sonst flackert es zur AYN-Farbe
         val playing = wanted && p != null && p.isActive && hasPermission()
@@ -242,8 +250,7 @@ object StickLights {
             else -> maxOf(bassLevel, 0.7f * trebleLevel, max(bassGlow, 0.7f * trebleGlow)).let { it to it }
         }
         updateColors(now)
-        val (lc, rc) = when {
-            !AppState.stickFollowEq -> AppState.stickColorLeft to AppState.stickColorRight
+        val (fl, fr) = when {
             rainbow -> Color.HSVToColor(floatArrayOf(hueLeft, 1f, 1f)) to Color.HSVToColor(floatArrayOf(hueRight, 1f, 1f))
             // Farbe, die der linkeste bzw. rechteste Balken gerade an seiner Spitze zeigt
             else -> SpectrumPreset.geometry.let { g ->
@@ -251,6 +258,9 @@ object StickLights {
                     SpectrumPreset.colorAt(presetIndex, colors, 1f - g.edgeFx, g.padFy + g.areaFy * barRight)
             }
         }
+        fluidColor[0] = fl
+        fluidColor[1] = fr
+        val (lc, rc) = if (AppState.stickFollowEq) fl to fr else AppState.stickColorLeft to AppState.stickColorRight
         shownColor[0] = lc
         shownColor[1] = rc
         // Beleuchtung aus: nur die Farben für die Wellen im Fluid weiterführen
@@ -425,15 +435,15 @@ object StickLights {
         lastTreble = treble
         bassGlowTarget = bass * GLOW
         trebleGlowTarget = treble * GLOW
-        if (AppState.stickTouchpad) {
-            onLevels?.invoke(treble)
+        if (fluidWaves()) {
+            for (f in fluids) if (f.waves()) f.levels(treble)
             // Wie der EQ unten links: etwas mit der Höhe der Bass-Balken, deutlich mehr, wenn sie gerade steigen.
             // Nicht im selben Takt wie ein Puls (der schießt ohnehin)
             val rise = max(0f, barLeft - flowPrev)
             val amount = (FLOW_BASE * barLeft * barLeft + FLOW_RISE * rise).coerceAtMost(1f)
-            if (!hitBass && amount > FLOW_MIN) onFlow?.let { f ->
-                f(true, shownColor[0], amount)
-                if (!AppState.stickSplit) f(false, shownColor[1], amount)
+            if (!hitBass && amount > FLOW_MIN) for (f in fluids) if (f.waves()) {
+                f.flow(true, fluidColor[0], amount)
+                if (!AppState.stickSplit) f.flow(false, fluidColor[1], amount)
             }
         }
         flowPrev = barLeft
@@ -466,14 +476,16 @@ object StickLights {
         if (hitBass) {
             bassLevel = max(bassLevel, bass)
             if (AppState.spectrumBassZoom) onBass?.invoke(bass, punch)
-            if (AppState.fluidBassZoom) onFluidBass?.invoke(bass, punch)
+            for (f in fluids) if (f.bass()) f.bassKick(bass, punch)
         }
         if (hitTreble) trebleLevel = max(trebleLevel, treble)
         render(now, 0f)
         // Genau dann schreiben, wenn dieser Ausschlag an der Reihe ist (nicht erst beim nächsten Takt)
         if (owned) handler?.postDelayed(flushLater, LED_DELAY_MS)
-        if (!AppState.stickTouchpad || !(hitLeft || hitRight)) return
-        val wave = onWave ?: return
+        if (!(hitLeft || hitRight) || !fluidWaves()) return
+        fun wave(left: Boolean, color: Int, power: Float, isBass: Boolean, width: Float, punch: Float) {
+            for (f in fluids) if (f.waves()) f.wave(left, color, power, isBass, width, punch)
+        }
         // Breite des Strahls: wie heftig die 2 Balken neben den Randbalken mit ausschlagen
         val spreadBass = spread(t[EDGE_BARS], t[EDGE_BARS + 1])
         val spreadTreble = spread(t[t.size - EDGE_BARS - 1], t[t.size - EDGE_BARS - 2])
@@ -481,8 +493,8 @@ object StickLights {
         val bassWave = !split && (bass >= treble || hitBass && beats != null)
         fun width(isBass: Boolean) = if (isBass) spreadBass else spreadTreble
         // Wucht nur für den Bass-Strahl (bei Trennung ist rechts Höhen)
-        if (hitLeft) (split || bassWave).let { wave(true, shownColor[0], if (split) bass else max(bass, treble), it, width(it), if (it) punch else 0f) }
-        if (hitRight) (!split && bassWave).let { wave(false, shownColor[1], if (split) treble else max(bass, treble), it, width(it), if (it) punch else 0f) }
+        if (hitLeft) (split || bassWave).let { wave(true, fluidColor[0], if (split) bass else max(bass, treble), it, width(it), if (it) punch else 0f) }
+        if (hitRight) (!split && bassWave).let { wave(false, fluidColor[1], if (split) treble else max(bass, treble), it, width(it), if (it) punch else 0f) }
     }
 
     // --- Bass-Pulse aus der eigenen Analyse lokaler Titel ---

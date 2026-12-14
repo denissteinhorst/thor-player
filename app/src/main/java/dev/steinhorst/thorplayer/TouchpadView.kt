@@ -175,6 +175,18 @@ class TouchpadView(context: Context) : View(context) {
         const val CIRCLE_MAX_KINK = 75f
         /** Grad Drehung pro Lautstärkeschritt (1 von 100); eine volle Runde = 24. */
         const val CIRCLE_DEG_PER_STEP = 15f
+        /** So lange still halten, bis das Schnellmenü aufgeht (nur wenn eine Visualisierung läuft). */
+        const val MENU_HOLD_MS = 650L
+    }
+
+    /** Langes Stillhalten (Finger bewegt sich nicht, auch nicht beim Spulen): Schnellmenü; true = geöffnet, die Geste endet. */
+    var onLongPress: (() -> Boolean)? = null
+    private val menuRunnable = Runnable {
+        if (mode != Mode.NONE && mode != Mode.HOLD) return@Runnable
+        if (onLongPress?.invoke() != true) return@Runnable
+        removeCallbacks(holdRunnable)
+        if (mode == Mode.HOLD) target?.padHoldEnd(false)
+        mode = Mode.IGNORE
     }
 
     private val holdRunnable = Runnable {
@@ -222,10 +234,12 @@ class TouchpadView(context: Context) : View(context) {
                 }
                 velocity = VelocityTracker.obtain().also { it.addMovement(event) }
                 postDelayed(holdRunnable, 300)
+                postDelayed(menuRunnable, MENU_HOLD_MS)
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 // Zweiter Finger: vertikal scrollen (beendet ggf. eine Ein-Finger-Geste)
                 removeCallbacks(holdRunnable)
+                removeCallbacks(menuRunnable)
                 when (mode) {
                     Mode.DRAG -> t.padRelease(0f, 0f)
                     Mode.HOLD -> t.padHoldEnd(false)
@@ -268,6 +282,7 @@ class TouchpadView(context: Context) : View(context) {
                 }
                 val dx = event.x - downX
                 val dy = event.y - downY
+                if (abs(dx) > touchSlop || abs(dy) > touchSlop) removeCallbacks(menuRunnable)
                 if (mode == Mode.NONE && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
                     removeCallbacks(holdRunnable)
                     val horizontal = abs(dx) > abs(dy)
@@ -337,6 +352,7 @@ class TouchpadView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(holdRunnable)
+                removeCallbacks(menuRunnable)
                 val up = event.actionMasked == MotionEvent.ACTION_UP
                 var vx = 0f
                 var vy = 0f
