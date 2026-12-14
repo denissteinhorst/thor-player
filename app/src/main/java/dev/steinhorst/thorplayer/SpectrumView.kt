@@ -11,17 +11,18 @@ import android.graphics.Typeface
 import android.provider.Settings
 import android.text.TextPaint
 import android.text.TextUtils
-import android.media.audiofx.Visualizer
 import android.util.Log
 import android.view.View
+import kotlin.math.exp
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.pow
+import kotlin.math.sqrt
 
 /**
  * Spektrum-Analyzer im Retro-Stil: segmentierte Balken mit Farbverlauf (blau -> grün -> orange)
  * und weißen Spitzenwert-Kappen, die kurz stehen bleiben und dann herabfallen.
- * Liest das FFT der eigenen Audio-Session per [Visualizer] (braucht RECORD_AUDIO).
+ * Liest das FFT der eigenen Audio-Session über [AudioFft] (Visualizer, braucht RECORD_AUDIO).
  */
 class SpectrumView(context: Context) : View(context) {
 
@@ -68,21 +69,15 @@ class SpectrumView(context: Context) : View(context) {
     /** Preset/Touch-Farbe, für die der Verlauf zuletzt gebaut wurde. */
     private var shaderKey: Any? = null
 
-    private var visualizer: Visualizer? = null
-    private var samplingRate = 44100
-    /** Zielhöhe je Band (0..1) aus dem letzten FFT, angezeigte Höhe und Spitzenwerte. */
-    private val target = FloatArray(BARS)
+    private val fftListener = AudioFft.Listener { fft, hz, _ -> if (running && !clock) onFft(fft, hz) }
+    /** Zielhöhe je Band (0..1) aus dem letzten FFT ([SpectrumBands]), angezeigte Höhe und Spitzenwerte. */
+    private val bands = SpectrumBands()
+    private val target get() = bands.target
     private val level = FloatArray(BARS)
     private val peak = FloatArray(BARS)
     private val peakHold = FloatArray(BARS)
     private val peakSpeed = FloatArray(BARS)
     private var lastFrame = 0L
-    /** Bezugspegel (dB) für die Vollaussteuerung: folgt lauten Stellen sofort, sinkt langsam wieder. */
-    private var refDb = 0f
-    private var lastFft = 0L
-    private val bandDb = FloatArray(BARS)
-    /** Langzeit-Mittel je Band, um dauerhaft lautere Bänder (meist Bässe) auszugleichen. */
-    private val bandAvg = FloatArray(BARS)
 
     init {
         setBackgroundColor(Color.BLACK)
@@ -100,22 +95,8 @@ class SpectrumView(context: Context) : View(context) {
         lastFrame = 0L
         postInvalidateOnAnimation()
         if (clock) return
-        try {
-            visualizer = Visualizer(sessionId).apply {
-                captureSize = Visualizer.getCaptureSizeRange()[1]
-                scalingMode = Visualizer.SCALING_MODE_NORMALIZED
-                setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
-                    override fun onWaveFormDataCapture(v: Visualizer, data: ByteArray, rate: Int) {}
-                    override fun onFftDataCapture(v: Visualizer, fft: ByteArray, rate: Int) = onFft(fft)
-                }, Visualizer.getMaxCaptureRate(), false, true)
-                this@SpectrumView.samplingRate = samplingRate / 1000
-                enabled = true
-            }
-            Log.i(TAG, "spectrum: attached to session $sessionId")
-        } catch (e: Exception) {
-            Log.e(TAG, "spectrum: cannot attach visualizer", e)
-            visualizer = null
-        }
+        AudioFft.subscribe(sessionId, handler ?: android.os.Handler(android.os.Looper.getMainLooper()), fftListener)
+        Log.i(TAG, "spectrum: listening to session $sessionId")
     }
 
     /** Liedwechsel: Titel einige Sekunden mittig einblenden. */
@@ -145,10 +126,8 @@ class SpectrumView(context: Context) : View(context) {
 
     fun stop() {
         running = false
-        visualizer?.run { enabled = false; release() }
-        visualizer = null
-        target.fill(0f); level.fill(0f); peak.fill(0f)
-        refDb = 0f; lastFft = 0L
+        AudioFft.unsubscribe(fftListener)
+        bands.reset(); level.fill(0f); peak.fill(0f)
     }
 
     override fun onDetachedFromWindow() {
@@ -156,52 +135,12 @@ class SpectrumView(context: Context) : View(context) {
         super.onDetachedFromWindow()
     }
 
-    /**
-     * FFT-Bins logarithmisch auf die Bänder verteilen, je Band die Energie in dB. Die Skala
-     * richtet sich nach dem lautesten Band der letzten Sekunden, damit nur Spitzen oben anschlagen.
-     */
-    private fun onFft(fft: ByteArray) {
-        val bins = fft.size / 2
-        val binHz = samplingRate.toFloat() / fft.size
-        var frameMax = 0f
-        for (b in 0 until BARS) {
-            val lo = (bandEdge(b) / binHz).toInt().coerceIn(1, bins - 1)
-            val hi = (bandEdge(b + 1) / binHz).toInt().coerceIn(lo + 1, bins)
-            var energy = 0f
-            for (i in lo until hi) {
-                val re = fft[2 * i].toFloat()
-                val im = fft[2 * i + 1].toFloat()
-                energy += re * re + im * im
-            }
-            bandDb[b] = 10 * log10(max(energy, 1f))
-            frameMax = max(frameMax, bandDb[b])
-        }
-        val now = System.nanoTime()
-        val first = lastFft == 0L
-        val dt = if (first) 0f else ((now - lastFft) / 1e9f).coerceAtMost(0.5f)
-        lastFft = now
-        // Dauerhafte Unterschiede zwischen den Bändern zur Hälfte ausgleichen, kurze Ausschläge bleiben
-        val k = (dt / BAND_AVG_S).coerceAtMost(1f)
-        for (b in 0 until BARS) bandAvg[b] = if (first) bandDb[b] else bandAvg[b] + (bandDb[b] - bandAvg[b]) * k
-        val avgAll = bandAvg.average().toFloat()
-        frameMax = 0f
-        for (b in 0 until BARS) {
-            bandDb[b] -= BAND_EQ * (bandAvg[b] - avgAll)
-            frameMax = max(frameMax, bandDb[b])
-        }
-        // Bezug steigt nur zügig statt sofort: plötzliche Spitzen dürfen kurz oben anschlagen
-        refDb = if (first) frameMax
-            else if (frameMax > refDb) refDb + (frameMax - refDb).coerceAtMost(REF_ATTACK_DB_PER_S * dt)
-            else max(MIN_REF_DB, refDb - REF_RELEASE_DB_PER_S * dt)
-        val floor = refDb + HEADROOM_DB - RANGE_DB
-        for (b in 0 until BARS) target[b] = ((bandDb[b] - floor) / RANGE_DB).coerceIn(0f, 1f)
-    }
-
-    private fun bandEdge(i: Int) = MIN_HZ * (MAX_HZ / MIN_HZ).pow(i.toFloat() / BARS)
+    private fun onFft(fft: ByteArray, sampleHz: Float) = bands.feed(fft, sampleHz)
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         shaderKey = null
         val pad = PAD_DP * density
+        SpectrumPreset.measure(w, h, density)
         val spacing = 14 * density
         val cols = ((w - 2 * pad) / spacing).toInt()
         val rows = ((h - 2 * pad) / spacing).toInt()
@@ -235,6 +174,25 @@ class SpectrumView(context: Context) : View(context) {
         peakPaint.color = preset.peak
     }
 
+    /** Zeitpunkt (System.nanoTime) und Stärke des letzten Bass-Pulses, für den Zoom. */
+    @Volatile private var kickAt = 0L
+    @Volatile private var kickAmp = 0f
+
+    /** Bass-Puls von [StickLights] (beliebiger Thread): die Balken zoomen kurz radial heran. */
+    fun bassKick(power: Float) {
+        if (!AppState.spectrumBassZoom) return
+        kickAmp = 0.5f + 0.5f * sqrt(power.coerceIn(0f, 1f))
+        kickAt = System.nanoTime()
+    }
+
+    /** Zoomfaktor-Zuschlag jetzt: schnell rein ([KICK_ATTACK_MS]), weich zurück (Zeitkonstante [KICK_DECAY_MS]). */
+    private fun kickZoom(now: Long): Float {
+        if (kickAt == 0L) return 0f
+        val ms = (now - kickAt) / 1e6f
+        val env = if (ms < KICK_ATTACK_MS) ms / KICK_ATTACK_MS else exp(-(ms - KICK_ATTACK_MS) / KICK_DECAY_MS)
+        return if (env < 0.01f) 0f else KICK_ZOOM * kickAmp * env
+    }
+
     override fun onDraw(canvas: Canvas) {
         val now = System.nanoTime()
         val dt = if (lastFrame == 0L) 0f else ((now - lastFrame) / 1e9f).coerceAtMost(0.1f)
@@ -243,6 +201,10 @@ class SpectrumView(context: Context) : View(context) {
         updateColors()
 
         val preset = SpectrumPreset.ALL[AppState.spectrumPreset]
+        // Bass-Zoom nur fürs Spektrum (nicht Uhr, Titel, Spulen): Raster und Balken um die Mitte vergrößert
+        val zoom = if (clock) 0f else kickZoom(now)
+        val zoomed = zoom > 0f
+        if (zoomed) { canvas.save(); canvas.scale(1f + zoom, 1f + zoom, width / 2f, height / 2f) }
         preset.grid?.let {
             gridPaint.color = it
             canvas.drawPoints(gridDots, gridPaint)
@@ -254,6 +216,7 @@ class SpectrumView(context: Context) : View(context) {
             preset.solid -> drawSolidBars(canvas)
             else -> drawSegmentedBars(canvas)
         }
+        if (zoomed) canvas.restore()
         drawTitle(canvas)
         drawScrub(canvas)
         if (!running) return
@@ -474,8 +437,12 @@ class SpectrumView(context: Context) : View(context) {
         }
     }
 
-    private companion object {
+    companion object {
         const val PAD_DP = 24
+        /** Bass-Zoom: höchstens so viel größer (Anteil), Anstieg und Abklingen in ms. */
+        const val KICK_ZOOM = 0.03f
+        const val KICK_ATTACK_MS = 35f
+        const val KICK_DECAY_MS = 130f
         /** Neigung der Uhrziffern (tan des Winkels, ca. 6°). */
         const val CLOCK_SLANT = 0.1f
         /** Segmente a–g je Ziffer als Bits (a = Bit 0 … g = Bit 6). */
@@ -484,6 +451,74 @@ class SpectrumView(context: Context) : View(context) {
         const val TITLE_HOLD_S = 4f
         const val TITLE_FADE_OUT_S = 0.8f
         const val SCRUB_LINGER_S = 1f
+        const val BARS = SpectrumBands.BARS
+        const val FALL_PER_S = 1.6f
+        const val PEAK_HOLD_S = 0.6f
+        const val PEAK_GRAVITY = 1.5f
+    }
+}
+
+/**
+ * FFT -> [BARS] Bänder (0..1) wie die Balken des Spektrum-Analyzers; auch für die Stick-LEDs.
+ * Bins werden logarithmisch verteilt, je Band die Energie in dB. Die Skala richtet sich nach dem
+ * lautesten Band der letzten Sekunden, damit nur Spitzen oben anschlagen.
+ */
+class SpectrumBands {
+    /** Zielhöhe je Band (0..1) aus dem letzten FFT. */
+    val target = FloatArray(BARS)
+    /** Bezugspegel (dB) für die Vollaussteuerung: folgt lauten Stellen zügig, sinkt langsam wieder. */
+    private var refDb = 0f
+    private var lastFft = 0L
+    private val bandDb = FloatArray(BARS)
+    /** Langzeit-Mittel je Band, um dauerhaft lautere Bänder (meist Bässe) auszugleichen. */
+    private val bandAvg = FloatArray(BARS)
+
+    fun reset() {
+        target.fill(0f)
+        refDb = 0f
+        lastFft = 0L
+    }
+
+    fun feed(fft: ByteArray, sampleHz: Float) {
+        val bins = fft.size / 2
+        val binHz = sampleHz / fft.size
+        var frameMax = 0f
+        for (b in 0 until BARS) {
+            val lo = (bandEdge(b) / binHz).toInt().coerceIn(1, bins - 1)
+            val hi = (bandEdge(b + 1) / binHz).toInt().coerceIn(lo + 1, bins)
+            var energy = 0f
+            for (i in lo until hi) {
+                val re = fft[2 * i].toFloat()
+                val im = fft[2 * i + 1].toFloat()
+                energy += re * re + im * im
+            }
+            bandDb[b] = 10 * log10(max(energy, 1f))
+            frameMax = max(frameMax, bandDb[b])
+        }
+        val now = System.nanoTime()
+        val first = lastFft == 0L
+        val dt = if (first) 0f else ((now - lastFft) / 1e9f).coerceAtMost(0.5f)
+        lastFft = now
+        // Dauerhafte Unterschiede zwischen den Bändern zur Hälfte ausgleichen, kurze Ausschläge bleiben
+        val k = (dt / BAND_AVG_S).coerceAtMost(1f)
+        for (b in 0 until BARS) bandAvg[b] = if (first) bandDb[b] else bandAvg[b] + (bandDb[b] - bandAvg[b]) * k
+        val avgAll = bandAvg.average().toFloat()
+        frameMax = 0f
+        for (b in 0 until BARS) {
+            bandDb[b] -= BAND_EQ * (bandAvg[b] - avgAll)
+            frameMax = max(frameMax, bandDb[b])
+        }
+        // Bezug steigt nur zügig statt sofort: plötzliche Spitzen dürfen kurz oben anschlagen
+        refDb = if (first) frameMax
+            else if (frameMax > refDb) refDb + (frameMax - refDb).coerceAtMost(REF_ATTACK_DB_PER_S * dt)
+            else max(MIN_REF_DB, refDb - REF_RELEASE_DB_PER_S * dt)
+        val floor = refDb + HEADROOM_DB - RANGE_DB
+        for (b in 0 until BARS) target[b] = ((bandDb[b] - floor) / RANGE_DB).coerceIn(0f, 1f)
+    }
+
+    private fun bandEdge(i: Int) = MIN_HZ * (MAX_HZ / MIN_HZ).pow(i.toFloat() / BARS)
+
+    companion object {
         const val BARS = 32
         const val MIN_HZ = 50f
         const val MAX_HZ = 16000f
@@ -494,10 +529,7 @@ class SpectrumView(context: Context) : View(context) {
         const val BAND_AVG_S = 4f
         const val BAND_EQ = 0.6f
         const val REF_RELEASE_DB_PER_S = 3f
-        const val MIN_REF_DB = 20f
-        const val FALL_PER_S = 1.6f
-        const val PEAK_HOLD_S = 0.6f
-        const val PEAK_GRAVITY = 1.5f
+        const val MIN_REF_DB = 6f
     }
 }
 
@@ -563,6 +595,46 @@ class SpectrumPreset(
                 return LED_FALLBACK
             }
             return intArrayOf(left, right)
+        }
+
+        /** Lage der Visualisierung: Größe, Mitte der Randbalken (Anteil der Breite), unterer Rand und Balkenbereich (Anteil der Höhe). */
+        class Geometry(val w: Float, val h: Float, val edgeFx: Float, val padFy: Float, val areaFy: Float)
+        @Volatile var geometry = Geometry(1080f, 1920f, 0.06f, 0.03f, 0.94f)
+
+        /**
+         * Lage aus der Größe der Visualisierung (bzw. der Fläche, die sie füllt, auch solange sie ausgeblendet ist):
+         * Mitte der je 4 Randbalken für die Stick-LEDs.
+         */
+        fun measure(w: Int, h: Int, density: Float) {
+            if (w <= 0 || h <= 0) return
+            val pad = SpectrumView.PAD_DP * density
+            val slot = (w - 2 * pad) / SpectrumBands.BARS
+            geometry = Geometry(w.toFloat(), h.toFloat(), (pad + slot * 2) / w, pad / h, (h - 2 * pad) / h)
+        }
+
+        /**
+         * Farbe, die der Verlauf des Presets an der Stelle [fx] (0 = links, 1 = rechts) und [fy] (0 = unten, 1 = oben)
+         * zeigt – genau wie [SpectrumView] ihn aufspannt.
+         */
+        fun colorAt(index: Int, colors: IntArray, fx: Float, fy: Float): Int {
+            val g = geometry
+            val t = when (direction(index)) {
+                Direction.VERTICAL -> fy
+                Direction.HORIZONTAL -> fx
+                // Von unten links (0, h) nach (w, 0,2 h)
+                Direction.DIAGONAL -> (fx * g.w * g.w + fy * 0.8f * g.h * g.h) / (g.w * g.w + 0.64f * g.h * g.h)
+            }.coerceIn(0f, 1f)
+            if (colors.size == 1) return colors[0]
+            val f = t * colors.lastIndex
+            val i = f.toInt().coerceAtMost(colors.lastIndex - 1)
+            val k = f - i
+            val a = colors[i]
+            val b = colors[i + 1]
+            return Color.rgb(
+                (Color.red(a) + (Color.red(b) - Color.red(a)) * k).toInt(),
+                (Color.green(a) + (Color.green(b) - Color.green(a)) * k).toInt(),
+                (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * k).toInt(),
+            )
         }
 
         /** Verlaufsrichtung; eine einzelne Touch-Farbe verläuft dunkel unten -> hell oben, Regenbogen quer. */

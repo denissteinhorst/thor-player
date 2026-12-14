@@ -162,6 +162,9 @@ class FavoritesGrid(
         while (accumY >= stepY) { focusMove(0, -1); accumY -= stepY }
     }
 
+    /** Markiert ist ein anderer Sender als der laufende. */
+    fun focusedIsOther(): Boolean = focusShown && items.getOrNull(focusIndex)?.let { it != playing } == true
+
     fun activateFocused() {
         if (!focusShown) { showFocus(); return }
         items.getOrNull(focusIndex)?.let {

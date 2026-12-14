@@ -61,6 +61,10 @@ class BottomActivity : Activity() {
             }, FrameLayout.LayoutParams(-1, -1))
         }
         setContentView(root)
+        // Wellen der Stick-Beleuchtung: links sitzt der Stick höher (Höhe in Anteilen des Touchpads)
+        // Direkt vom Stick-Thread (die Tupfer-Warteschlange ist threadsicher), ohne Umweg über den Haupt-Thread
+        StickLights.onWave = { left, color, power, bass, width -> fluid.wave(left, stickY(left), color, power, bass, width) }
+        StickLights.onLevels = { treble -> fluid.levels(treble) }
         idleShade = IdleShade(this, root)
         displayManager.registerDisplayListener(displayLogListener, null)
         goFullscreen()
@@ -82,6 +86,8 @@ class BottomActivity : Activity() {
     override fun onDestroy() {
         displayManager.unregisterDisplayListener(displayLogListener)
         idleShade.release()
+        StickLights.onWave = null
+        StickLights.onLevels = null
         Log.i(TAG, "bottom: onDestroy")
         super.onDestroy()
     }
@@ -123,4 +129,7 @@ class BottomActivity : Activity() {
         Log.i(TAG, "bottom: key down ${keyName(keyCode)}")
         return super.onKeyDown(keyCode, event)
     }
+
+    /** Höhe der Sticks neben dem Touchpad (Anteil von oben): links sitzt der Stick höher. */
+    private fun stickY(left: Boolean) = if (left) 0.3f else 0.72f
 }

@@ -20,8 +20,11 @@ interface TouchpadTarget {
     fun padScroll(dy: Float)
     fun padScrollRelease(vy: Float)
     fun padTap()
-    /** Doppeltippen rechts (true) = weiter, links (false) = zurück bzw. Titel neu starten. */
-    fun padSkip(forward: Boolean)
+    /**
+     * Doppeltippen rechts (true) = weiter, links (false) = zurück bzw. Titel neu starten.
+     * false, wenn stattdessen der markierte Eintrag geöffnet/gespielt wurde.
+     */
+    fun padSkip(forward: Boolean): Boolean
     /** Halten: Spulen beginnen; false, wenn gerade nicht gespult werden kann. */
     fun padHoldStart(): Boolean
     fun padHoldMove(fraction: Float)
@@ -30,11 +33,14 @@ interface TouchpadTarget {
     fun padEdgeEnabled(): Boolean
     /** Vom linken (true) bzw. rechten (false) Rand zur Mitte gewischt. */
     fun padEdge(fromLeft: Boolean)
+    /** Drei Finger hoch (true) = Visualisierung zeigen, runter (false) = wieder die Liste. */
+    fun padVisualizer(show: Boolean)
 }
 
 /**
  * Unsichtbares Touchpad auf dem unteren Bildschirm (Zwei-Bildschirm-Modus):
  * ein Finger = ziehen/tippen/halten+spulen/Randwischen, zwei Finger hoch/runter = scrollen,
+ * drei Finger hoch/runter = Visualisierung zeigen/ausblenden,
  * Doppeltippen rechts/links = nächster/voriger Titel (danach zählt kurz jeder weitere Tipp ebenso).
  */
 class TouchpadView(context: Context) : View(context) {
@@ -46,7 +52,10 @@ class TouchpadView(context: Context) : View(context) {
 
     // --- Gesten ---
 
-    private enum class Mode { NONE, DRAG, SCROLL, HOLD, EDGE, IGNORE }
+    private enum class Mode { NONE, DRAG, SCROLL, THREE, HOLD, EDGE, IGNORE }
+    /** Drei-Finger-Wisch hat in dieser Geste schon ausgelöst. */
+    private var threeFired = false
+    private val threeDistance = 60 * resources.displayMetrics.density
     private var mode = Mode.NONE
     private var downX = 0f
     private var downY = 0f
@@ -85,7 +94,8 @@ class TouchpadView(context: Context) : View(context) {
         lastTapAt = 0
         skipWindowUntil = now + SKIP_WINDOW_MS
         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-        t.padSkip(forward)
+        // Markierten Eintrag gespielt statt gesprungen: weitere Tipps zählen wieder normal
+        if (!t.padSkip(forward)) skipWindowUntil = 0
     }
 
     private companion object {
@@ -146,7 +156,14 @@ class TouchpadView(context: Context) : View(context) {
                     Mode.HOLD -> t.padHoldEnd(false)
                     else -> {}
                 }
-                if (event.pointerCount == 2) {
+                if (event.pointerCount == 3 && (mode == Mode.SCROLL || mode == Mode.IGNORE)) {
+                    // Dritter Finger: Scrollen beenden, Wisch hoch/runter abwarten
+                    if (mode == Mode.SCROLL) t.padScrollRelease(0f)
+                    mode = Mode.THREE
+                    threeFired = false
+                    prevY = avgY(event)
+                    android.util.Log.i(TAG, "touchpad: three-finger swipe start")
+                } else if (event.pointerCount == 2) {
                     mode = Mode.SCROLL
                     prevY = avgY(event)
                     android.util.Log.i(TAG, "touchpad: two-finger scroll start")
@@ -156,6 +173,16 @@ class TouchpadView(context: Context) : View(context) {
                 }
             }
             MotionEvent.ACTION_MOVE -> {
+                if (mode == Mode.THREE) {
+                    val dy = avgY(event) - prevY
+                    if (!threeFired && abs(dy) > threeDistance) {
+                        threeFired = true
+                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        android.util.Log.i(TAG, "touchpad: three-finger swipe ${if (dy < 0) "up" else "down"}")
+                        t.padVisualizer(dy < 0)
+                    }
+                    return true
+                }
                 if (mode == Mode.SCROLL) {
                     val y = avgY(event)
                     t.padScroll(y - prevY)

@@ -87,6 +87,8 @@ class TopActivity : Activity(), TouchpadTarget {
         Log.i(TAG, "top: onCreate on display ${display?.displayId}")
         AppState.init(this)
         AppState.player = player
+        StickLights.start(this, player)
+        StickLights.onBass = { power -> if (::spectrum.isInitialized) spectrum.bassKick(power) }
         AppState.touchpadTarget = this
         AppState.keyHandler = ::handleKey
         AppState.revealPlaying = { explorer.revealPlaying() }
@@ -142,6 +144,10 @@ class TopActivity : Activity(), TouchpadTarget {
             addView(spectrum, FrameLayout.LayoutParams(-1, -1))
         }
         setContentView(root)
+        // Die Visualisierung füllt root; ihre Lage braucht StickLights auch, solange sie ausgeblendet ist
+        root.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            SpectrumPreset.measure(v.width, v.height, resources.displayMetrics.density)
+        }
         applyLayout()
         idleShade = IdleShade(this, root)
         Idle.eqAvailable = {
@@ -183,6 +189,8 @@ class TopActivity : Activity(), TouchpadTarget {
         AppState.removeExplorerListener(explorerListener)
         AppState.removeRootListener(rootListener)
         AppState.setGridOpen(false)
+        StickLights.onBass = null
+        StickLights.stop()
         player.release()
         AppState.player = null
         if (AppState.touchpadTarget === this) AppState.touchpadTarget = null
@@ -382,15 +390,19 @@ class TopActivity : Activity(), TouchpadTarget {
         else -> carousel.extTap()
     }
 
-    override fun padSkip(forward: Boolean) {
-        // Doppeltipp auf einem markierten Ordner öffnet ihn (statt Titelwechsel)
-        if (padExplorer && explorer.focusedIsFolder()) {
-            explorer.openFocused()
-            return
+    override fun padSkip(forward: Boolean): Boolean {
+        // Doppeltipp auf einem markierten Ordner öffnet ihn, auf einem anderen als dem
+        // laufenden Titel/Sender spielt er diesen (statt in der alten Liste weiterzuspringen)
+        when {
+            padExplorer && explorer.focusedIsFolder() -> { explorer.openFocused(); return false }
+            padExplorer && explorer.focusedIsOtherTrack() -> { explorer.activateFocused(); return false }
+            padGrid && grid.focusedIsOther() -> { grid.activateFocused(); return false }
+            !padExplorer && !padGrid && !player.isLocal && carousel.centerIsOther() -> { carousel.extTap(); return false }
         }
         val p = player
         Log.i(TAG, "top: touchpad skip ${if (forward) "next" else "previous"}")
         if (forward) p.next() else p.previous()
+        return true
     }
 
     /**
@@ -565,6 +577,13 @@ class TopActivity : Activity(), TouchpadTarget {
         val track = player.currentTrack ?: return
         val (title, artist) = nowPlaying?.takeIf { it.first == track.uri }?.second ?: (displayName(track.name) to null)
         spectrum.showScrub(title, artist, explorer.scrubPositionMs, player.durationMs)
+    }
+
+    override fun padVisualizer(show: Boolean) {
+        if (!show) return showSpectrum(false)
+        // Balken zeigen (auch statt der Uhr); wie über das Icon, also nicht automatisch wieder ausblenden
+        if (spectrum.visibility == View.VISIBLE && !spectrumClock) { spectrumAuto = false; return }
+        toggleSpectrum(clock = false)
     }
 
     override fun padEdgeEnabled() = padExplorer

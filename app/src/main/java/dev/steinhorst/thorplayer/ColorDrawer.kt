@@ -1,8 +1,11 @@
 package dev.steinhorst.thorplayer
 
+import android.Manifest
 import android.animation.ValueAnimator
+import android.app.Activity
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ComposeShader
@@ -27,11 +30,13 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Hochziehbare Schublade unten mittig mit drei Tabs:
+ * Hochziehbare Schublade unten mittig mit vier Tabs:
  * „Touchpad“ – Farbe des Flüssigkeits-Effekts (Farbrad, links „Regenbogen“, rechts „Weiß“) und Intensität
  * (ganz links = aus, Strich = Standard, „Zurücksetzen“ springt dorthin);
  * „Visualisierung“ – Farb-Preset des Spektrum-Analyzers und automatisches Einblenden;
- * „Display“ – Dimmen und Ausschalten nach einer Weile ohne Bedienung.
+ * „Display“ – Dimmen und Ausschalten nach einer Weile ohne Bedienung;
+ * „Sticks“ – Leuchtringe der Analogsticks im Takt der Musik ([StickLights]): an/aus, Farben der Visualisierung
+ * folgen, Tiefen links / Höhen rechts, Wellen auf dem Touchpad, eigene Farbe je Stick (kleine Farbräder) und Intensität.
  * Geschlossen ist nur der Griff berührbar, alle anderen Berührungen gehen ans Touchpad darunter.
  */
 class ColorDrawer(context: Context) : View(context) {
@@ -47,7 +52,7 @@ class ColorDrawer(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
     private fun dp(v: Float) = v * density
 
-    private val panelHeight = dp(380f)
+    private val panelHeight = dp(410f)
     private val grabHeight = dp(32f)
     private val wheelRadius = dp(100f)
     private val chipRadius = dp(28f)
@@ -59,7 +64,7 @@ class ColorDrawer(context: Context) : View(context) {
         set(value) { field = value; invalidate() }
     private var animator: ValueAnimator? = null
 
-    private enum class Tab(val label: String) { TOUCHPAD("Touchpad"), SPECTRUM("Visualisierung"), DISPLAY("Display") }
+    private enum class Tab(val label: String) { TOUCHPAD("Touchpad"), SPECTRUM("Visualisierung"), DISPLAY("Display"), STICKS("Sticks") }
     private var tab = Tab.TOUCHPAD
 
     /** Ein-/Aus-Schalter mit Zeit-Slider in festen Stufen. */
@@ -122,17 +127,45 @@ class ColorDrawer(context: Context) : View(context) {
     // Tab „Touchpad“
     private val wheelCy get() = contentTop + dp(8f) + wheelRadius
     private val sliderY get() = wheelCy + wheelRadius + dp(40f)
-    private val defaultX get() = left + (right - left) * AppState.DEFAULT_FLUID_INTENSITY
+    private val defaultX get() = left + (right - left) * defaultIntensity
 
     // Tab „Visualisierung“: Presets, darunter das automatische Einblenden
     private val presetY get() = contentTop + dp(52f)
     private fun presetX(i: Int) = left + (right - left) * i / SpectrumPreset.ALL.lastIndex
     private val eqRowY get() = contentTop + dp(134f)
     private val clockRowY get() = contentTop + dp(238f)
+    private val zoomRowY get() = contentTop + dp(278f)
 
     // Tab „Display“
     private val dimRowY get() = contentTop + dp(18f)
     private val offRowY get() = contentTop + dp(140f)
+
+    // Tab „Sticks“: vier Schalter, zwei kleine Farbräder (links/rechts), Intensität
+    private val stickLightRowY get() = contentTop + dp(14f)
+    private val stickFollowRowY get() = contentTop + dp(54f)
+    private val stickSplitRowY get() = contentTop + dp(94f)
+    private val stickPadRowY get() = contentTop + dp(134f)
+    private val stickWheelRadius = dp(40f)
+    private val stickWheelCy get() = contentTop + dp(212f)
+    private fun stickWheelX(rightSide: Boolean) = cx + (if (rightSide) 1 else -1) * dp(95f)
+    private val stickSliderY get() = contentTop + dp(298f)
+
+    /** Schalter ohne Zeit-Slider. */
+    private class Toggle(val title: String, val rowY: () -> Float, val get: () -> Boolean, val set: (Boolean) -> Unit)
+
+    private val stickToggles = listOf(
+        Toggle("Beleuchtung", { stickLightRowY }, { AppState.stickLights }, { AppState.stickLights = it }),
+        Toggle("Visualisierung folgen", { stickFollowRowY }, { AppState.stickFollowEq }, { AppState.stickFollowEq = it }),
+        Toggle("Höhen und Tiefen trennen", { stickSplitRowY }, { AppState.stickSplit }, { AppState.stickSplit = it }),
+        Toggle("Touchpad einbeziehen", { stickPadRowY }, { AppState.stickTouchpad }, { AppState.stickTouchpad = it }),
+    )
+
+    // Intensitäts-Slider: Touchpad bzw. Sticks, je nach Tab
+    private val activeSliderY get() = if (tab == Tab.STICKS) stickSliderY else sliderY
+    private val defaultIntensity get() = if (tab == Tab.STICKS) AppState.DEFAULT_STICK_INTENSITY else AppState.DEFAULT_FLUID_INTENSITY
+    private var intensity: Float
+        get() = if (tab == Tab.STICKS) AppState.stickIntensity else AppState.fluidIntensity
+        set(value) { if (tab == Tab.STICKS) AppState.stickIntensity = value else AppState.fluidIntensity = value }
 
     /** Schalter rechts in der Titelzeile, Slider [sliderGap] darunter. */
     private val switchW = dp(44f)
@@ -167,6 +200,7 @@ class ColorDrawer(context: Context) : View(context) {
             Tab.TOUCHPAD -> drawTouchpad(canvas, a)
             Tab.SPECTRUM -> drawSpectrum(canvas, a)
             Tab.DISPLAY -> drawDisplay(canvas, a)
+            Tab.STICKS -> drawSticks(canvas, a)
         }
     }
 
@@ -182,9 +216,14 @@ class ColorDrawer(context: Context) : View(context) {
         val sl = left + tab.ordinal * w
         canvas.drawRoundRect(sl + inset, tabTop + inset, sl + w - inset, tabBottom - inset, r - inset, r - inset, fillPaint)
         val ty = (tabTop + tabBottom) / 2 - (labelPaint.descent() + labelPaint.ascent()) / 2
+        val normal = labelPaint.textSize
         for (t in Tab.entries) {
             labelPaint.alpha = ((if (t == tab) 255 else 150) * a).toInt()
+            // Lange Namen bei vier Tabs etwas kleiner
+            val fit = (w - dp(10f)) / labelPaint.measureText(t.label)
+            if (fit < 1f) labelPaint.textSize = normal * fit
             canvas.drawText(t.label, left + t.ordinal * w + w / 2, ty, labelPaint)
+            labelPaint.textSize = normal
         }
     }
 
@@ -194,22 +233,7 @@ class ColorDrawer(context: Context) : View(context) {
         val cy = wheelCy
 
         // Farbrad
-        wheelPaint.alpha = alpha
-        canvas.save()
-        canvas.translate(cx, cy)
-        canvas.drawCircle(0f, 0f, wheelRadius, wheelPaint)
-        canvas.restore()
-        if (selected != null && selected != Color.WHITE) {
-            val hsv = FloatArray(3).also { Color.colorToHSV(selected, it) }
-            val angle = Math.toRadians(hsv[0].toDouble())
-            val r = hsv[1] * wheelRadius
-            val mx = cx + (cos(angle) * r).toFloat()
-            val my = cy + (sin(angle) * r).toFloat()
-            fillPaint.color = selected
-            fillPaint.alpha = alpha
-            canvas.drawCircle(mx, my, dp(11f), fillPaint)
-            drawRing(canvas, mx, my, dp(11f), alpha)
-        }
+        drawWheel(canvas, cx, cy, wheelRadius, selected?.takeIf { it != Color.WHITE }, dp(11f), alpha)
 
         // Regenbogen links, Weiß rechts
         val lx = left
@@ -230,9 +254,35 @@ class ColorDrawer(context: Context) : View(context) {
         canvas.drawText("Regenbogen", lx, ly, labelPaint)
         canvas.drawText("Weiß", rx, ly, labelPaint)
 
-        // Intensität (gleiche Optik wie der Lautstärke-Slider); aus = hohler Knopf
-        val t = AppState.fluidIntensity
-        val sy = sliderY
+        drawIntensity(canvas, a, sliderY)
+    }
+
+    /** Farbrad mit Markierung der gewählten Farbe ([selected] null = keine). */
+    private fun drawWheel(canvas: Canvas, x: Float, y: Float, radius: Float, selected: Int?, markR: Float, alpha: Int) {
+        wheelPaint.alpha = alpha
+        canvas.save()
+        canvas.translate(x, y)
+        val s = radius / wheelRadius
+        canvas.scale(s, s)
+        canvas.drawCircle(0f, 0f, wheelRadius, wheelPaint)
+        canvas.restore()
+        if (selected == null) return
+        val hsv = FloatArray(3).also { Color.colorToHSV(selected, it) }
+        val angle = Math.toRadians(hsv[0].toDouble())
+        val r = hsv[1] * radius
+        val mx = x + (cos(angle) * r).toFloat()
+        val my = y + (sin(angle) * r).toFloat()
+        fillPaint.color = selected
+        fillPaint.alpha = alpha
+        canvas.drawCircle(mx, my, markR, fillPaint)
+        drawRing(canvas, mx, my, markR, alpha)
+    }
+
+    /** Intensität des aktiven Tabs (gleiche Optik wie der Lautstärke-Slider); aus = hohler Knopf. */
+    private fun drawIntensity(canvas: Canvas, a0: Float, sy: Float, dim: Float = 1f) {
+        val a = a0 * dim
+        val alpha = (255 * a).toInt()
+        val t = intensity
         val th = dp(2f)
         val tx = left + (right - left) * t
         fillPaint.color = Color.WHITE
@@ -243,10 +293,11 @@ class ColorDrawer(context: Context) : View(context) {
         fillPaint.alpha = (140 * a).toInt()
         canvas.drawRoundRect(dx - dp(1f), sy - dp(7f), dx + dp(1f), sy + dp(7f), dp(1f), dp(1f), fillPaint)
         val ty = sy - dp(24f)
+        labelPaint.alpha = (200 * a).toInt()
         labelPaint.textAlign = Paint.Align.LEFT
         canvas.drawText("Intensität", left, ty, labelPaint)
         labelPaint.textAlign = Paint.Align.RIGHT
-        labelPaint.alpha = ((if (t == AppState.DEFAULT_FLUID_INTENSITY) 70 else 200) * a).toInt()
+        labelPaint.alpha = ((if (t == defaultIntensity) 70 else 200) * a).toInt()
         canvas.drawText("Zurücksetzen", right, ty, labelPaint)
         labelPaint.textAlign = Paint.Align.CENTER
         fillPaint.alpha = alpha
@@ -258,6 +309,37 @@ class ColorDrawer(context: Context) : View(context) {
             canvas.drawCircle(tx, sy, dp(11f), fillPaint)
             drawRing(canvas, tx, sy, dp(10f), alpha)
         }
+    }
+
+    /** Sticks: Schalter; ist die Beleuchtung aus, ist alles darunter ausgegraut, beim Folgen die Farbräder. */
+    private fun drawSticks(canvas: Canvas, a: Float) {
+        val on = AppState.stickLights
+        val dim = if (on) 1f else 0.35f
+        for ((i, t) in stickToggles.withIndex()) drawToggle(canvas, t.title, t.rowY(), t.get(), a, if (i == 0) 1f else dim)
+        val wheelDim = if (AppState.stickFollowEq) dim * 0.35f else dim
+        val split = AppState.stickSplit
+        val alpha = (255 * a * wheelDim).toInt()
+        val cy = stickWheelCy
+        for (rightSide in listOf(false, true)) {
+            val color = if (rightSide) AppState.stickColorRight else AppState.stickColorLeft
+            drawWheel(canvas, stickWheelX(rightSide), cy, stickWheelRadius, color, dp(8f), alpha)
+            val label = if (split) (if (rightSide) "Höhen" else "Tiefen") else (if (rightSide) "Rechts" else "Links")
+            labelPaint.alpha = (200 * a * wheelDim).toInt()
+            canvas.drawText(label, if (rightSide) right - dp(27f) else left + dp(27f), cy - (labelPaint.descent() + labelPaint.ascent()) / 2, labelPaint)
+        }
+        drawIntensity(canvas, a, stickSliderY, dim)
+    }
+
+    /** Titel links, Schalter rechts. */
+    private fun drawToggle(canvas: Canvas, title: String, rowY: Float, on: Boolean, a: Float, dim: Float) {
+        labelPaint.textAlign = Paint.Align.LEFT
+        labelPaint.alpha = (255 * a * dim).toInt()
+        val normal = labelPaint.textSize
+        labelPaint.textSize = dp(15f)
+        canvas.drawText(title, left, rowY - (labelPaint.descent() + labelPaint.ascent()) / 2, labelPaint)
+        labelPaint.textSize = normal
+        labelPaint.textAlign = Paint.Align.CENTER
+        drawSwitch(canvas, right - switchW, rowY, on, a * dim)
     }
 
     private fun drawSpectrum(canvas: Canvas, a: Float) {
@@ -287,15 +369,9 @@ class ColorDrawer(context: Context) : View(context) {
         }
         labelPaint.textSize = small
         drawTimed(canvas, eqSetting, eqRowY, a)
-        // Uhr statt Balken (nur Schalter)
-        labelPaint.textAlign = Paint.Align.LEFT
-        labelPaint.alpha = (255 * a).toInt()
-        val normal = labelPaint.textSize
-        labelPaint.textSize = dp(15f)
-        canvas.drawText("Uhr statt Visualisierung", left, clockRowY - (labelPaint.descent() + labelPaint.ascent()) / 2, labelPaint)
-        labelPaint.textSize = normal
-        labelPaint.textAlign = Paint.Align.CENTER
-        drawSwitch(canvas, right - switchW, clockRowY, AppState.clockInsteadOfEq, a)
+        // Nur Schalter: Uhr statt Balken, Bass-Zoom
+        drawToggle(canvas, "Uhr statt Visualisierung", clockRowY, AppState.clockInsteadOfEq, a, 1f)
+        drawToggle(canvas, "Zoom bei Bass", zoomRowY, AppState.spectrumBassZoom, a, 1f)
     }
 
     private fun drawDisplay(canvas: Canvas, a: Float) {
@@ -399,16 +475,24 @@ class ColorDrawer(context: Context) : View(context) {
         if (y < tabTop - dp(4f) || y > tabBottom + dp(4f) || x < left || x > right) null
         else Tab.entries[((x - left) / ((right - left) / Tab.entries.size)).toInt().coerceIn(0, Tab.entries.lastIndex)]
     private fun onWheel(x: Float, y: Float) = tab == Tab.TOUCHPAD && hypot(x - cx, y - wheelCy) < wheelRadius + dp(8f)
-    private fun onSlider(x: Float, y: Float) = tab == Tab.TOUCHPAD && abs(y - sliderY) < dp(18f) && x > left - dp(24f) && x < right + dp(24f)
-    private fun onReset(x: Float, y: Float) = tab == Tab.TOUCHPAD &&
-        y > sliderY - dp(52f) && y < sliderY - dp(14f) && x > right - dp(120f) && x < right + dp(24f)
+    private val hasSlider get() = tab == Tab.TOUCHPAD || tab == Tab.STICKS
+    private fun onSlider(x: Float, y: Float) = hasSlider && abs(y - activeSliderY) < dp(18f) && x > left - dp(24f) && x < right + dp(24f)
+    private fun onReset(x: Float, y: Float) = hasSlider &&
+        y > activeSliderY - dp(52f) && y < activeSliderY - dp(14f) && x > right - dp(120f) && x < right + dp(24f)
+    /** Farbrad der Sticks unter dem Finger: false = links, true = rechts. */
+    private fun stickWheelAt(x: Float, y: Float): Boolean? = if (tab != Tab.STICKS) null else
+        listOf(false, true).firstOrNull { hypot(x - stickWheelX(it), y - stickWheelCy) < stickWheelRadius + dp(8f) }
+    private fun stickToggleAt(x: Float, y: Float) = if (tab != Tab.STICKS) null else
+        stickToggles.firstOrNull { abs(y - it.rowY()) < dp(20f) && x > left - dp(8f) && x < right + dp(8f) }
+    /** Seite des Stick-Farbrads, auf dem die laufende Geste liegt. */
+    private var stickSide = false
     private fun onChip(x: Float, y: Float, chipX: Float) = tab == Tab.TOUCHPAD && hypot(x - chipX, y - wheelCy) < chipRadius + dp(16f)
     private fun presetAt(x: Float, y: Float): Int? = if (tab != Tab.SPECTRUM) null else
         SpectrumPreset.ALL.indices.firstOrNull { abs(x - presetX(it)) < dp(30f) && abs(y - presetY - dp(8f)) < dp(32f) }
 
     /** Einstellungen des aktiven Tabs mit ihrer Zeilenposition. */
     private fun timedRows(): List<Pair<TimedSetting, Float>> = when (tab) {
-        Tab.TOUCHPAD -> emptyList()
+        Tab.TOUCHPAD, Tab.STICKS -> emptyList()
         Tab.SPECTRUM -> listOf(eqSetting to eqRowY)
         Tab.DISPLAY -> listOf(dimSetting to dimRowY, offSetting to offRowY)
     }
@@ -458,6 +542,7 @@ class ColorDrawer(context: Context) : View(context) {
                 mode = when {
                     y < panelTop - dp(8f) -> Mode.OUTSIDE
                     open && onWheel(x, y) -> Mode.WHEEL_PENDING
+                    open && stickWheelAt(x, y) != null -> Mode.WHEEL_PENDING.also { stickSide = stickWheelAt(x, y)!! }
                     open && onSlider(x, y) -> Mode.SLIDER_PENDING
                     open && onReset(x, y) -> Mode.RESET
                     activeTimed != null -> Mode.STEPS_PENDING
@@ -473,14 +558,14 @@ class ColorDrawer(context: Context) : View(context) {
                     val closing = y - downY > abs(x - downX)
                     mode = when {
                         closing -> Mode.DRAG
-                        mode == Mode.WHEEL_PENDING -> Mode.WHEEL.also { pickWheel(x, y, preview = true) }
+                        mode == Mode.WHEEL_PENDING -> Mode.WHEEL.also { wheel(x, y, preview = true) }
                         mode == Mode.STEPS_PENDING -> Mode.STEPS
                         else -> Mode.SLIDER
                     }
                 }
                 when (mode) {
                     Mode.DRAG -> if (moved) progress = (downProgress + (downY - y) / (panelHeight - grabHeight)).coerceIn(0f, 1f)
-                    Mode.WHEEL -> pickWheel(x, y, preview = false)
+                    Mode.WHEEL -> wheel(x, y, preview = false)
                     Mode.SLIDER -> slide(x)
                     Mode.STEPS -> step(activeTimed!!, x)
                     else -> {}
@@ -500,18 +585,18 @@ class ColorDrawer(context: Context) : View(context) {
                 when (mode) {
                     Mode.OUTSIDE -> animateTo(0f)
                     // Vorschau mit der neuen Stärke
-                    Mode.SLIDER -> if (up) onPick?.invoke()
+                    Mode.SLIDER -> if (up) picked()
                     // Antippen ohne Bewegung
-                    Mode.WHEEL_PENDING -> if (up) pickWheel(x, y, preview = true)
+                    Mode.WHEEL_PENDING -> if (up) wheel(x, y, preview = true)
                     Mode.SLIDER_PENDING -> if (up) {
                         slide(x)
-                        onPick?.invoke()
+                        picked()
                     }
                     Mode.STEPS_PENDING -> if (up) step(activeTimed!!, x)
-                    Mode.RESET -> if (up && !moved && AppState.fluidIntensity != AppState.DEFAULT_FLUID_INTENSITY) {
-                        AppState.fluidIntensity = AppState.DEFAULT_FLUID_INTENSITY
+                    Mode.RESET -> if (up && !moved && intensity != defaultIntensity) {
+                        intensity = defaultIntensity
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                        onPick?.invoke()
+                        picked()
                     }
                     Mode.DRAG -> when {
                         tap && tabAt(x, y) != null -> selectTab(tabAt(x, y)!!)
@@ -519,8 +604,13 @@ class ColorDrawer(context: Context) : View(context) {
                         tap && onChip(x, y, right) -> pick(Color.WHITE)
                         tap && presetAt(x, y) != null -> pickPreset(presetAt(x, y)!!)
                         tap && toggleAt(x, y) != null -> toggle(toggleAt(x, y)!!)
+                        tap && stickToggleAt(x, y) != null -> toggleStick(stickToggleAt(x, y)!!)
                         tap && tab == Tab.SPECTRUM && abs(y - clockRowY) < dp(20f) -> {
                             AppState.clockInsteadOfEq = !AppState.clockInsteadOfEq
+                            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        }
+                        tap && tab == Tab.SPECTRUM && abs(y - zoomRowY) < dp(20f) -> {
+                            AppState.spectrumBassZoom = !AppState.spectrumBassZoom
                             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         }
                         !moved -> if (onGrab(x, y)) animateTo(if (downProgress > 0.5f) 0f else 1f) else animateTo(downProgress)
@@ -544,6 +634,39 @@ class ColorDrawer(context: Context) : View(context) {
         invalidate()
     }
 
+    /** Vorschau nach einer Änderung: Farbstoß auf dem Touchpad bzw. Blitz der Sticks. */
+    private fun picked() {
+        if (tab == Tab.STICKS) StickLights.preview() else onPick?.invoke()
+    }
+
+    private fun wheel(x: Float, y: Float, preview: Boolean) =
+        if (tab == Tab.STICKS) pickStickWheel(x, y, preview) else pickWheel(x, y, preview)
+
+    /** Farbe eines Sticks wählen; eigene Farbe heißt: nicht mehr der Visualisierung folgen. */
+    private fun pickStickWheel(x: Float, y: Float, preview: Boolean) {
+        val dx = x - stickWheelX(stickSide)
+        val dy = y - stickWheelCy
+        var hue = Math.toDegrees(atan2(dy, dx).toDouble()).toFloat()
+        if (hue < 0) hue += 360f
+        val sat = min(hypot(dx, dy) / stickWheelRadius, 1f)
+        val color = if (sat < 0.08f) Color.WHITE else Color.HSVToColor(floatArrayOf(hue, sat, 1f))
+        if (stickSide) AppState.stickColorRight = color else AppState.stickColorLeft = color
+        if (AppState.stickFollowEq) AppState.stickFollowEq = false
+        invalidate()
+        if (preview) StickLights.preview()
+    }
+
+    private fun toggleStick(t: Toggle) {
+        t.set(!t.get())
+        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        // Der Takt kommt aus dem Visualizer; der braucht die Mikrofon-Berechtigung (liest nur die eigene Wiedergabe)
+        if (AppState.stickLights && context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            (context as? Activity)?.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_AUDIO)
+        }
+        StickLights.preview()
+        invalidate()
+    }
+
     private fun pickWheel(x: Float, y: Float, preview: Boolean) {
         val dx = x - cx
         val dy = y - wheelCy
@@ -560,11 +683,11 @@ class ColorDrawer(context: Context) : View(context) {
     private fun slide(x: Float) {
         var t = ((x - left) / (right - left)).coerceIn(0f, 1f)
         // Rastet beim Standard ein
-        if (abs(x - defaultX) < dp(8f)) t = AppState.DEFAULT_FLUID_INTENSITY
-        if (t == AppState.fluidIntensity) return
+        if (abs(x - defaultX) < dp(8f)) t = defaultIntensity
+        if (t == intensity) return
         // Einrasten bei „aus“ und beim Standard spürbar machen
-        if (t == 0f || t == AppState.DEFAULT_FLUID_INTENSITY) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-        AppState.fluidIntensity = t
+        if (t == 0f || t == defaultIntensity) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        intensity = t
         invalidate()
     }
 
@@ -606,5 +729,9 @@ class ColorDrawer(context: Context) : View(context) {
             addUpdateListener { progress = it.animatedValue as Float }
             start()
         }
+    }
+
+    private companion object {
+        const val REQUEST_AUDIO = 41
     }
 }

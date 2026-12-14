@@ -16,6 +16,7 @@ import javax.microedition.khronos.opengles.GL10
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -24,7 +25,8 @@ import kotlin.math.sqrt
  * Harris, „Fast Fluid Dynamics Simulation on the GPU“ (GPU Gems, Kap. 38), plus Wirbelverstärkung
  * („Vorticity Confinement“, Fedkiw/Stam/Jensen 2001).
  *
- * Finger ziehen farbige Schlieren, Aufsetzen gibt einen kleinen Farbstoß. Gerechnet wird nur, solange noch
+ * Finger ziehen farbige Schlieren, Aufsetzen gibt einen kleinen Farbstoß; [wave] schickt bei einem Ausschlag
+ * der Stick-LEDs eine Welle vom Rand aus herein ([StickLights]). Gerechnet wird nur, solange noch
  * Farbe sichtbar ist. Farbe und Stärke kommen aus [AppState] (Schublade [ColorDrawer]).
  */
 class FluidView(context: Context) : GLSurfaceView(context) {
@@ -54,11 +56,22 @@ class FluidView(context: Context) : GLSurfaceView(context) {
         renderMode = RENDERMODE_WHEN_DIRTY
     }
 
+    private var threeFingers = false
+
     /** Touch-Ereignisse vom Touchpad (gleiche Koordinaten, beide füllen den ganzen Bildschirm). */
     fun touch(e: MotionEvent) {
         val k = strength
         if (k <= 0f) {
             fingers.clear()
+            return
+        }
+        // Drei Finger sind eine Geste (Visualisierung zeigen/ausblenden): nichts malen, bis alle Finger weg sind
+        if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN && e.pointerCount >= 3) {
+            threeFingers = true
+            fingers.clear()
+        }
+        if (threeFingers) {
+            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) threeFingers = false
             return
         }
         when (e.actionMasked) {
@@ -84,6 +97,53 @@ class FluidView(context: Context) : GLSurfaceView(context) {
         val k = strength
         if (k <= 0f) return
         drop(fx * width, fy * height, nextColor(), BURST_BOOST, BURST_SPEED, k)
+    }
+
+    /** Zuletzt eine Stick-Welle angestoßen: so lange rechnet die Simulation mit [waveStrength]. */
+    @Volatile private var waveAt = 0L
+    /** Simulationsstärke nach Wellen: bestimmt, wie lange sie stehen bleiben (Sticks-Intensität). */
+    @Volatile private var waveStrength = WAVE_STRENGTH
+
+    /** Sticks-Slider -> Simulationsstärke nach Wellen (ganz links 0,4-fach, Standard 1-fach, ganz rechts knapp 2-fach). */
+    private fun touchWave() {
+        waveAt = SystemClock.uptimeMillis()
+        val rel = AppState.stickIntensity / AppState.DEFAULT_STICK_INTENSITY
+        waveStrength = WAVE_STRENGTH * (0.4f + 0.6f * rel.pow(1.4f))
+    }
+
+    /** Pegel der Höhen (0..1) von den Sticks: lässt das Leuchten (Bloom) flimmern. */
+    @Volatile private var shimmer = 0f
+
+    /**
+     * Ausschlag eines Sticks am linken bzw. rechten Rand auf Höhe [fy] (Anteil der Höhe, von oben); [power] 0..1.
+     * Ein Schuss aus dem Stick: mehrere Tupfer hintereinander auf einer geraden Linie ins Bild, alle mit demselben
+     * kräftigen Schub. So steht sofort ein langgezogener Strahl da, der klar vom Stick ausgeht.
+     * Bass: dicker, langer Strahl; Höhen: schlanker, kürzer.
+     */
+    fun wave(fromLeft: Boolean, fy: Float, color: Int, power: Float, bass: Boolean, spread: Float = 1f) {
+        if (width == 0) return
+        val p = power.coerceIn(0f, 1f)
+        if (p < (if (bass) BASS_MIN else TREBLE_MIN)) return
+        touchWave()
+        if (DebugTrace.on) DebugTrace.log("W ${if (fromLeft) "L" else "R"} ${if (bass) "B" else "T"} $p $spread")
+        val side = if (fromLeft) 1f else -1f
+        val x0 = if (fromLeft) 0f else width.toFloat()
+        val y = fy * height
+        // [spread]: breiter, wenn die Nachbarfrequenzen mit ausschlagen (Farbmenge wächst mit der Fläche mit)
+        val r = radius(WAVE_STRENGTH) * (if (bass) BASS_SIZE else TREBLE_SIZE) * spread
+        val n = if (bass) BASS_SHOT else TREBLE_SHOT
+        val speed = (if (bass) BASS_SPEED else TREBLE_SPEED) * (0.5f + 0.5f * p)
+        val a = BRIGHTNESS * (if (bass) BASS_GAIN * p.pow(1.5f) else TREBLE_GAIN * p) / n * sqrt(spread)
+        for (i in 0 until n) {
+            push(Impulse(x0 + side * r * (if (bass) BASS_STEP else TREBLE_STEP) * i, y, r, side * speed, 0f,
+                Color.red(color) / 255f * a, Color.green(color) / 255f * a, Color.blue(color) / 255f * a))
+        }
+    }
+
+    /** Pegel von den Sticks bei jedem FFT: hält den Musik-Modus wach, Höhen steuern das Flimmern. */
+    fun levels(treble: Float) {
+        shimmer = treble.coerceIn(0f, 1f)
+        if (treble > 0.05f) touchWave()
     }
 
     private fun stroke(f: Finger, x: Float, y: Float, k: Float) {
@@ -143,6 +203,30 @@ class FluidView(context: Context) : GLSurfaceView(context) {
         /** Belichtung der Anzeige; viel Farbe läuft weich ins Helle statt hart abzuschneiden. */
         const val EXPOSURE = 1.5f
         const val COLOR_CHANGE_MS = 100L
+        /** Stick-Wellen: Simulationsstärke danach (Verblassen, Wirbel) und wie lange sie gilt. */
+        const val WAVE_STRENGTH = 1.4f
+        const val WAVE_HOLD_MS = 2000L
+        /** Musik-Schüsse: ab welcher Stärke, Farbmenge (gesamt), Dicke (Vielfaches eines Tupfers), Tempo (Pixel/s), Tupfer je Schuss. */
+        const val BASS_MIN = 0.08f
+        const val BASS_GAIN = 7.5f
+        const val BASS_SIZE = 1.45f
+        const val BASS_SPEED = 3600f
+        const val BASS_SHOT = 2
+        const val TREBLE_MIN = 0.08f
+        const val TREBLE_GAIN = 7f
+        const val TREBLE_SIZE = 0.75f
+        const val TREBLE_SPEED = 4600f
+        const val TREBLE_SHOT = 3
+        /** Abstand der Tupfer im Schuss (Vielfaches der Dicke): Bass kurz und dick, Höhen lang und schlank. */
+        const val BASS_STEP = 0.45f
+        const val TREBLE_STEP = 0.8f
+        /** Bloom: Gitter der ersten Stufe, Anzahl Stufen, Schwelle mit weichem Übergang, Stärke, Flimmern durch Höhen. */
+        const val BLOOM_GRID = 256
+        const val BLOOM_LEVELS = 6
+        const val BLOOM_THRESHOLD = 0.45f
+        const val BLOOM_KNEE = 0.35f
+        const val BLOOM_AMOUNT = 0.35f
+        const val BLOOM_SHIMMER = 0.45f
         /** So lange nach der letzten Berührung ist alles verblasst; danach ruht der Renderer. */
         const val IDLE_AFTER_MS = 12000L
 
@@ -235,6 +319,12 @@ class FluidView(context: Context) : GLSurfaceView(context) {
         private lateinit var jacobiShader: Shader
         private lateinit var projectShader: Shader
         private lateinit var displayShader: Shader
+        private lateinit var prefilterShader: Shader
+        private lateinit var blurShader: Shader
+        /** Bloom-Stufen, jede halb so groß wie die vorige. */
+        private var bloom = emptyList<Target>()
+        /** Angezeigte Bloom-Stärke (geglättet). */
+        private var bloomShown = 0f
 
         private var velocity: Field? = null
         private lateinit var dye: Field
@@ -253,6 +343,9 @@ class FluidView(context: Context) : GLSurfaceView(context) {
             jacobiShader = Shader(vs, JACOBI_FS)
             projectShader = Shader(vs, PROJECT_FS)
             displayShader = Shader(vs, DISPLAY_FS)
+            prefilterShader = Shader(vs, PREFILTER_FS)
+            blurShader = Shader(vs, BLUR_FS)
+            bloom = emptyList()
 
             // Ein Rechteck über das ganze Ziel, als Dreiecksstreifen
             val corners = floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)
@@ -283,6 +376,32 @@ class FluidView(context: Context) : GLSurfaceView(context) {
             curl = Target(gw, gh, GL_R16F, GL_RED, false)
             divergence = Target(gw, gh, GL_R16F, GL_RED, false)
             dye = Field(dw, dh, GL_RGBA16F, GL_RGBA, true)
+            bloom.forEach { it.release() }
+            val (bw, bh) = gridSize(BLOOM_GRID)
+            bloom = (0 until BLOOM_LEVELS).map { Target(max(bw shr it, 2), max(bh shr it, 2), GL_RGBA16F, GL_RGBA, true) }
+        }
+
+        /**
+         * Bloom: helle Stellen herausfiltern, schrittweise verkleinern (jede Stufe weicher) und wieder
+         * aufaddieren; das Ergebnis liegt in der ersten Stufe.
+         */
+        private fun bloomPass() {
+            prefilterShader.use()
+            prefilterShader.sampler("source", dye.cur, 0)
+            glUniform1f(prefilterShader.loc("threshold"), BLOOM_THRESHOLD)
+            glUniform1f(prefilterShader.loc("knee"), BLOOM_KNEE)
+            run(bloom[0])
+            blurShader.use()
+            for (i in 1 until bloom.size) {
+                blurShader.sampler("source", bloom[i - 1], 0)
+                run(bloom[i])
+            }
+            glEnable(GL_BLEND)
+            for (i in bloom.lastIndex downTo 1) {
+                blurShader.sampler("source", bloom[i], 0)
+                run(bloom[i - 1])
+            }
+            glDisable(GL_BLEND)
         }
 
         /** Gitter im Seitenverhältnis der View mit quadratischen Zellen, kürzere Seite = [short] Zellen. */
@@ -307,9 +426,16 @@ class FluidView(context: Context) : GLSurfaceView(context) {
             val now = SystemClock.uptimeMillis()
             val dt = min((now - lastFrame) / 1000f, 1f / 60f)
             lastFrame = now
-            val k = max(strength, 0.1f)
+            // Nach einer Stick-Welle mit voller Stärke rechnen, sonst nach dem Slider
+            val music = now - waveAt < WAVE_HOLD_MS * max(waveStrength / WAVE_STRENGTH, 1f)
+            val k = if (music) max(strength, waveStrength) else max(strength, 0.1f)
+            // Bloom nur zur Musik; Höhen lassen ihn flimmern, An- und Abschwellen weich
+            val bloomTarget = if (music) BLOOM_AMOUNT + BLOOM_SHIMMER * shimmer else 0f
+            bloomShown += (bloomTarget - bloomShown) * min(1f, dt * 14f)
 
-            while (true) applyImpulse(impulses.poll() ?: break, vel)
+            var applied = 0
+            while (true) { applyImpulse(impulses.poll() ?: break, vel); applied++ }
+            if (applied > 0 && DebugTrace.on) DebugTrace.log("R $applied")
 
             // 1. Bewegung mit sich selbst mitführen
             advect(vel.cur, vel.next, vel, exp(-VELOCITY_FADE / k * dt), dt)
@@ -353,9 +479,13 @@ class FluidView(context: Context) : GLSurfaceView(context) {
             advect(dye.cur, dye.next, vel, exp(-DYE_FADE / k * dt), dt)
             dye.flip()
 
+            val glow = bloomShown > 0.01f
+            if (glow) bloomPass()
             displayShader.use()
             displayShader.sampler("dye", dye.cur, 0)
+            displayShader.sampler("bloom", bloom[0], 1)
             glUniform1f(displayShader.loc("exposure"), EXPOSURE)
+            glUniform1f(displayShader.loc("bloomAmount"), if (glow) bloomShown else 0f)
             run(null)
 
             if (now - lastInputAt > IDLE_AFTER_MS * max(k, 1f) && impulses.isEmpty()) renderMode = RENDERMODE_WHEN_DIRTY
@@ -549,7 +679,9 @@ private const val DISPLAY_FS = """
     in vec2 uv;
     out vec4 result;
     uniform sampler2D dye;
+    uniform sampler2D bloom;
     uniform float exposure;
+    uniform float bloomAmount;
     float height(vec2 p) { vec3 c = texture(dye, p).rgb; return max(c.r, max(c.g, c.b)); }
     void main() {
         vec2 px = 1.0 / vec2(textureSize(dye, 0));
@@ -558,6 +690,41 @@ private const val DISPLAY_FS = """
                           height(uv + vec2(0.0, px.y)) - height(uv - vec2(0.0, px.y)));
         vec3 n = normalize(vec3(-slope * 4.0, 1.0));
         float light = mix(0.7, 1.0, clamp(dot(n, normalize(vec3(-0.4, 0.4, 1.0))), 0.0, 1.0));
-        result = vec4(1.0 - exp(-c * exposure * light), 1.0);
+        c = c * light + texture(bloom, uv).rgb * bloomAmount;
+        result = vec4(1.0 - exp(-c * exposure), 1.0);
+    }
+"""
+
+/** Bloom, Schritt 1: nur was über der Schwelle liegt, mit weichem Übergang ([knee]). */
+private const val PREFILTER_FS = """
+    #version 300 es
+    precision highp float;
+    in vec2 uv;
+    out vec4 result;
+    uniform sampler2D source;
+    uniform float threshold;
+    uniform float knee;
+    void main() {
+        vec3 c = texture(source, uv).rgb;
+        float br = max(c.r, max(c.g, c.b));
+        float soft = clamp(br - threshold + knee, 0.0, 2.0 * knee);
+        soft = soft * soft / (4.0 * knee + 1e-4);
+        float w = max(soft, br - threshold) / max(br, 1e-4);
+        result = vec4(c * w, 1.0);
+    }
+"""
+
+/** Bloom, Verkleinern und Vergrößern: vier versetzte, linear gefilterte Abtastungen der Quelle. */
+private const val BLUR_FS = """
+    #version 300 es
+    precision highp float;
+    in vec2 uv;
+    out vec4 result;
+    uniform sampler2D source;
+    void main() {
+        vec2 t = 1.0 / vec2(textureSize(source, 0));
+        vec3 c = texture(source, uv + vec2(-t.x, -t.y)).rgb + texture(source, uv + vec2(t.x, -t.y)).rgb
+               + texture(source, uv + vec2(-t.x, t.y)).rgb + texture(source, uv + vec2(t.x, t.y)).rgb;
+        result = vec4(c * 0.25, 1.0);
     }
 """

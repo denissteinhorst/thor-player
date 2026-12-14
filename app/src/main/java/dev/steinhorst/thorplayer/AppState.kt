@@ -149,6 +149,35 @@ object AppState {
             ?: SpectrumPreset.DEFAULT
         set(value) { audioPrefs?.edit()?.putString("spectrum_preset_name", SpectrumPreset.ALL[value].name)?.apply() }
 
+    // --- Stick-Beleuchtung im Takt der Musik (siehe [StickLights]) ---
+
+    var stickLights: Boolean
+        get() = audioPrefs?.getBoolean("stick_lights", false) ?: false
+        set(value) { audioPrefs?.edit()?.putBoolean("stick_lights", value)?.apply() }
+    /** Farben vom gewählten Visualisierungs-Preset übernehmen statt der eigenen. */
+    var stickFollowEq: Boolean
+        get() = audioPrefs?.getBoolean("stick_follow_eq", true) ?: true
+        set(value) { audioPrefs?.edit()?.putBoolean("stick_follow_eq", value)?.apply() }
+    /** Links die Tiefen (Bass), rechts die Höhen; sonst beide im Takt. */
+    var stickSplit: Boolean
+        get() = audioPrefs?.getBoolean("stick_split", false) ?: false
+        set(value) { audioPrefs?.edit()?.putBoolean("stick_split", value)?.apply() }
+    /** Bei jedem Ausschlag eine Welle vom jeweiligen Stick aus über das Touchpad schicken. */
+    var stickTouchpad: Boolean
+        get() = audioPrefs?.getBoolean("stick_touchpad", false) ?: false
+        set(value) { audioPrefs?.edit()?.putBoolean("stick_touchpad", value)?.apply() }
+    var stickColorLeft: Int
+        get() = audioPrefs?.getInt("stick_color_left", 0xFF1E5AFF.toInt()) ?: 0xFF1E5AFF.toInt()
+        set(value) { audioPrefs?.edit()?.putInt("stick_color_left", value)?.apply() }
+    var stickColorRight: Int
+        get() = audioPrefs?.getInt("stick_color_right", 0xFFFF2080.toInt()) ?: 0xFFFF2080.toInt()
+        set(value) { audioPrefs?.edit()?.putInt("stick_color_right", value)?.apply() }
+    /** 0 = aus, [DEFAULT_STICK_INTENSITY] = normal, 1 = kräftig. */
+    var stickIntensity: Float
+        get() = audioPrefs?.getFloat("stick_level", DEFAULT_STICK_INTENSITY) ?: DEFAULT_STICK_INTENSITY
+        set(value) { audioPrefs?.edit()?.putFloat("stick_level", value)?.apply() }
+    const val DEFAULT_STICK_INTENSITY = 0.5f
+
     // --- Ruhezustand (siehe [Idle]): Visualisierung automatisch zeigen, Bildschirme dimmen/ausschalten ---
 
     var eqAuto: Boolean
@@ -163,6 +192,11 @@ object AppState {
     var clockInsteadOfEq: Boolean
         get() = audioPrefs?.getBoolean("clock_instead", false) ?: false
         set(value) { audioPrefs?.edit()?.putBoolean("clock_instead", value)?.apply(); Idle.settingsChanged() }
+
+    /** Visualisierung zoomt bei jedem Bass-Puls kurz heran. */
+    var spectrumBassZoom: Boolean
+        get() = audioPrefs?.getBoolean("spectrum_bass_zoom", true) ?: true
+        set(value) { audioPrefs?.edit()?.putBoolean("spectrum_bass_zoom", value)?.apply() }
 
     var dimEnabled: Boolean
         get() = audioPrefs?.getBoolean("dim_enabled", true) ?: true

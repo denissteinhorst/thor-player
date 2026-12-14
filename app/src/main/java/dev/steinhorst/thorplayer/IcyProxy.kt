@@ -79,6 +79,7 @@ class IcyProxy(private val onTitle: (String) -> Unit) {
                     val n = src.read(buf)
                     if (n < 0) break
                     out.write(buf, 0, n)
+                    DebugTrace.stream(buf, 0, n)
                     continue
                 }
                 // metaInt Bytes Audio, dann 1 Längenbyte (x16) und der Metadaten-Block
@@ -87,6 +88,7 @@ class IcyProxy(private val onTitle: (String) -> Unit) {
                     val n = src.read(buf, 0, minOf(left, buf.size))
                     if (n < 0) return
                     out.write(buf, 0, n)
+                    DebugTrace.stream(buf, 0, n)
                     left -= n
                 }
                 val len = src.read()

@@ -462,6 +462,9 @@ class BoxCarousel(
 
     fun extTap() = tapCenter()
 
+    /** In der Mitte steht ein anderer Sender als der laufende. */
+    fun centerIsOther(): Boolean = currentVariant()?.let { it != playing } == true
+
     /** Wechselt um [delta] Sender (0 = aktueller) und gibt die dann mittlere Variante zurück. */
     fun step(delta: Int): Variant? {
         if (delta != 0) snapColumn(centerCol + delta)

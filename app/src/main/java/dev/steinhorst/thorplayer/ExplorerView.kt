@@ -743,6 +743,10 @@ class ExplorerView(
     /** Markierter Eintrag ist ein Ordner (Touchpad: Ordner öffnen nur per Doppeltipp). */
     fun focusedIsFolder(): Boolean = focusShown && entries.getOrNull(focusIndex())?.isDir == true
 
+    /** Markiert ist ein Titel, der gerade nicht läuft (Touchpad-Doppeltipp spielt ihn dann). */
+    fun focusedIsOtherTrack(): Boolean =
+        focusShown && entries.getOrNull(focusIndex())?.let { !it.isDir && it.uri != playingUri } == true
+
     /** Touchpad-Einzeltipp: Titel spielen/pausieren; auf einem Ordner nichts (öffnen per Doppeltipp). */
     fun tapFocused() {
         if (focusedIsFolder()) return
