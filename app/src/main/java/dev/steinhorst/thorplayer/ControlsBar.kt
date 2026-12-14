@@ -57,6 +57,10 @@ class ControlsBar(context: Context) : LinearLayout(context) {
 
     private val output = OutputButton(context).apply { setOnClickListener { showOutputMenu() } }
     private val audioListener: () -> Unit = { update() }
+    /** Kreisgeste auf dem Touchpad: Lautstärkeleiste währenddessen zeigen, danach ausblenden. */
+    private val volumeGestureListener: (Boolean) -> Unit = { active ->
+        if (active) showVolume(true) else scheduleHide(800)
+    }
 
     init {
         orientation = HORIZONTAL
@@ -70,11 +74,13 @@ class ControlsBar(context: Context) : LinearLayout(context) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         AppState.addAudioListener(audioListener)
+        AppState.addVolumeGestureListener(volumeGestureListener)
         update()
     }
 
     override fun onDetachedFromWindow() {
         AppState.removeAudioListener(audioListener)
+        AppState.removeVolumeGestureListener(volumeGestureListener)
         super.onDetachedFromWindow()
     }
 

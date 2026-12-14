@@ -8,6 +8,8 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
 
 /** Empfänger der Touchpad-Gesten (die TopActivity mit Karussell, Grid bzw. Explorer). */
 interface TouchpadTarget {
@@ -41,7 +43,8 @@ interface TouchpadTarget {
  * Unsichtbares Touchpad auf dem unteren Bildschirm (Zwei-Bildschirm-Modus):
  * ein Finger = ziehen/tippen/halten+spulen/Randwischen, zwei Finger hoch/runter = scrollen,
  * drei Finger hoch/runter = Visualisierung zeigen/ausblenden,
- * Doppeltippen rechts/links = nächster/voriger Titel (danach zählt kurz jeder weitere Tipp ebenso).
+ * Doppeltippen rechts/links = nächster/voriger Titel (danach zählt kurz jeder weitere Tipp ebenso),
+ * ein Finger im Kreis = Lautstärke (rechtsrum lauter, linksrum leiser).
  */
 class TouchpadView(context: Context) : View(context) {
 
@@ -52,7 +55,7 @@ class TouchpadView(context: Context) : View(context) {
 
     // --- Gesten ---
 
-    private enum class Mode { NONE, DRAG, SCROLL, THREE, HOLD, EDGE, IGNORE }
+    private enum class Mode { NONE, DRAG, SCROLL, THREE, HOLD, EDGE, CIRCLE, IGNORE }
     /** Drei-Finger-Wisch hat in dieser Geste schon ausgelöst. */
     private var threeFired = false
     private val threeDistance = 60 * resources.displayMetrics.density
@@ -66,6 +69,42 @@ class TouchpadView(context: Context) : View(context) {
     private var edgeFromLeft: Boolean? = null
     private var edgeFired = false
     private var velocity: VelocityTracker? = null
+
+    // Kreisgeste: Drehung der Bewegungsrichtung aufsummieren (Mittelpunkt egal)
+    private val circleStep = 10 * resources.displayMetrics.density
+    private var circleX = 0f
+    private var circleY = 0f
+    private var circleHeading = Float.NaN
+    /** Aufsummierte Drehung in Grad, positiv = rechtsrum (im Uhrzeigersinn). */
+    private var circleTurn = 0f
+    /** Im Kreis-Modus: noch nicht in Lautstärke umgesetzte Drehung. */
+    private var circleRest = 0f
+
+    private fun circleReset(x: Float, y: Float) {
+        circleX = x; circleY = y
+        circleHeading = Float.NaN
+        circleTurn = 0f
+        circleRest = 0f
+    }
+
+    /** Neuen Punkt auswerten; liefert die Drehung seit dem letzten Messpunkt (Grad, rechtsrum positiv). */
+    private fun circleTrack(x: Float, y: Float): Float {
+        val dx = x - circleX
+        val dy = y - circleY
+        if (hypot(dx, dy) < circleStep) return 0f
+        circleX = x; circleY = y
+        val heading = Math.toDegrees(atan2(dy, dx).toDouble()).toFloat()
+        val last = circleHeading
+        circleHeading = heading
+        if (last.isNaN()) return 0f
+        var d = heading - last
+        while (d > 180f) d -= 360f
+        while (d < -180f) d += 360f
+        // Scharfer Knick (Hin und Her) ist kein Kreis
+        if (abs(d) > CIRCLE_MAX_KINK) { circleTurn = 0f; return 0f }
+        circleTurn += d
+        return d
+    }
 
     // Tippen: einzeln = abspielen/pausieren (verzögert), doppelt = Titel wechseln
     private var lastTapAt = 0L
@@ -101,6 +140,12 @@ class TouchpadView(context: Context) : View(context) {
     private companion object {
         const val DOUBLE_TAP_MS = 280L
         const val SKIP_WINDOW_MS = 700L
+        /** Ab so viel Drehung (Grad) gilt die Ein-Finger-Geste als Kreis. */
+        const val CIRCLE_ENTER = 240f
+        /** Größter Richtungswechsel zwischen zwei Messpunkten, der noch als Kreis zählt. */
+        const val CIRCLE_MAX_KINK = 75f
+        /** Grad Drehung pro Lautstärkeschritt (1 von 100); eine volle Runde = 24. */
+        const val CIRCLE_DEG_PER_STEP = 15f
     }
 
     private val holdRunnable = Runnable {
@@ -140,6 +185,7 @@ class TouchpadView(context: Context) : View(context) {
                 downX = event.x; downY = event.y
                 prevX = event.x; prevY = event.y
                 edgeFired = false
+                circleReset(event.x, event.y)
                 edgeFromLeft = when {
                     event.x < width * 0.12f -> true
                     event.x > width * 0.88f -> false
@@ -154,6 +200,7 @@ class TouchpadView(context: Context) : View(context) {
                 when (mode) {
                     Mode.DRAG -> t.padRelease(0f, 0f)
                     Mode.HOLD -> t.padHoldEnd(false)
+                    Mode.CIRCLE -> AppState.volumeGesture(false)
                     else -> {}
                 }
                 if (event.pointerCount == 3 && (mode == Mode.SCROLL || mode == Mode.IGNORE)) {
@@ -204,8 +251,33 @@ class TouchpadView(context: Context) : View(context) {
                         t.padDragStart(horizontal)
                     }
                 }
+                if (mode == Mode.DRAG) {
+                    circleTrack(event.x, event.y)
+                    if (abs(circleTurn) > CIRCLE_ENTER) {
+                        // Kreis erkannt: Ziehen beenden, ab jetzt regelt die Drehung die Lautstärke
+                        t.padRelease(0f, 0f)
+                        mode = Mode.CIRCLE
+                        circleRest = 0f
+                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        android.util.Log.i(TAG, "touchpad: circle volume start ${if (circleTurn > 0) "cw" else "ccw"}")
+                        AppState.volumeGesture(true)
+                    }
+                }
                 when (mode) {
                     Mode.DRAG -> t.padDrag(event.x - prevX, event.y - prevY)
+                    Mode.CIRCLE -> {
+                        circleRest += circleTrack(event.x, event.y)
+                        val steps = (circleRest / CIRCLE_DEG_PER_STEP).toInt()
+                        if (steps != 0) {
+                            circleRest -= steps * CIRCLE_DEG_PER_STEP
+                            val old = AppState.volume
+                            val v = (old + steps).coerceIn(0, 100)
+                            if (v != old) {
+                                AppState.setVolume(v)
+                                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            }
+                        }
+                    }
                     Mode.HOLD -> t.padHoldMove((event.x - holdX) / width)
                     Mode.EDGE -> {
                         val fromLeft = edgeFromLeft ?: return true
@@ -233,6 +305,7 @@ class TouchpadView(context: Context) : View(context) {
                     android.util.Log.i(TAG, "touchpad: two-finger scroll end vy=${vy.toInt()}")
                     t.padScrollRelease(vy)
                 }
+                if (mode == Mode.CIRCLE) AppState.volumeGesture(false)
                 mode = Mode.IGNORE
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -250,6 +323,7 @@ class TouchpadView(context: Context) : View(context) {
                     Mode.NONE -> if (up) onTap(event.x)
                     Mode.DRAG -> t.padRelease(vx, vy)
                     Mode.HOLD -> t.padHoldEnd(up)
+                    Mode.CIRCLE -> AppState.volumeGesture(false)
                     else -> {}
                 }
                 mode = Mode.NONE

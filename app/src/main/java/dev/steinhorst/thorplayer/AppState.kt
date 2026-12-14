@@ -352,6 +352,12 @@ object AppState {
     /** Linearer Gain für den Player (quadratische Kurve, klingt gleichmäßiger). */
     fun gain(): Float = if (muted) 0f else (volume / 100f).let { it * it }
 
+    /** Kreisgeste auf dem Touchpad regelt gerade die Lautstärke (true) bzw. ist vorbei (false). */
+    fun volumeGesture(active: Boolean) = volumeGestureListeners.toList().forEach { it(active) }
+    private val volumeGestureListeners = mutableListOf<(Boolean) -> Unit>()
+    fun addVolumeGestureListener(l: (Boolean) -> Unit) { volumeGestureListeners += l }
+    fun removeVolumeGestureListener(l: (Boolean) -> Unit) { volumeGestureListeners -= l }
+
     fun addAudioListener(l: () -> Unit) { audioListeners += l }
     fun removeAudioListener(l: () -> Unit) { audioListeners -= l }
     private fun notifyAudio() = audioListeners.toList().forEach { it() }
