@@ -36,6 +36,12 @@ class FluidView(context: Context) : GLSurfaceView(context) {
         val x: Float, val y: Float, val radius: Float,
         val vx: Float, val vy: Float,
         val r: Float, val g: Float, val b: Float,
+        /** Schub-Fläche: Höhe als Vielfaches der Breite (1 = rund, > 1 = breite Druckfront). */
+        val stretch: Float = 1f,
+        /** Radius der Farbe als Vielfaches von [radius]. */
+        val dyeScale: Float = 1f,
+        /** Profil des Schubs: 1 = Glocke (Mitte läuft voraus, spitz), 2 = flach (ganze Front drückt gleich, stumpf). */
+        val flat: Float = 1f,
     )
 
     private class Finger(var x: Float, var y: Float) {
@@ -114,11 +120,15 @@ class FluidView(context: Context) : GLSurfaceView(context) {
     /** Pegel der Höhen (0..1) von den Sticks: lässt das Leuchten (Bloom) flimmern. */
     @Volatile private var shimmer = 0f
 
+    /** Leucht-Stoß eines Bass-Schlags mit Wucht (0..1), klingt schnell ab. */
+    @Volatile private var thump = 0f
+
     /**
      * Ausschlag eines Sticks am linken bzw. rechten Rand auf Höhe [fy] (Anteil der Höhe, von oben); [power] 0..1.
      * Ein Schuss aus dem Stick: mehrere Tupfer hintereinander auf einer geraden Linie ins Bild, alle mit demselben
      * kräftigen Schub. So steht sofort ein langgezogener Strahl da, der klar vom Stick ausgeht.
-     * Bass: dicker, langer Strahl; Höhen: schlanker, kürzer.
+     * Bass: kein Strahl, sondern ein Schlag: breite, flache Druckfront (hoch statt lang), großer runder Farbklecks
+     * am Rand und ein kurzer Leucht-Stoß. Höhen: schlanker, schneller Strahl.
      */
     fun wave(fromLeft: Boolean, fy: Float, color: Int, power: Float, bass: Boolean, spread: Float = 1f, punch: Float = 0f) {
         if (width == 0) return
@@ -137,8 +147,18 @@ class FluidView(context: Context) : GLSurfaceView(context) {
         val speed = (if (bass) BASS_SPEED else TREBLE_SPEED) * (0.5f + 0.5f * p) * (1f + PUNCH_SPEED * k)
         // Helligkeit wie bei den Höhen (linear mit der Stärke); ein großer Sprung im EQ (Wucht) legt beim Bass drauf
         val a = BRIGHTNESS / n * sqrt(spread) * (if (bass) BASS_GAIN * p * (1f + PUNCH_GAIN * k) else TREBLE_GAIN * p)
+        if (bass) {
+            // Aufleuchten nur bei Wucht (großer Sprung), quadratisch: normale Schläge leuchten praktisch nicht
+            thump = max(thump, p * k * k)
+            // Farbklecks ist größer als ein Tupfer: Menge je Fläche zurücknehmen, damit es nicht dauerhaft überstrahlt
+            val ad = a / (BASS_DYE * BASS_DYE)
+            push(Impulse(x0 + side * r * BASS_INSET, y, r, side * speed, 0f,
+                Color.red(color) / 255f * ad, Color.green(color) / 255f * ad, Color.blue(color) / 255f * ad,
+                stretch = BASS_STRETCH, dyeScale = BASS_DYE, flat = BASS_FLAT))
+            return
+        }
         for (i in 0 until n) {
-            push(Impulse(x0 + side * r * (if (bass) BASS_STEP else TREBLE_STEP) * i, y, r, side * speed, 0f,
+            push(Impulse(x0 + side * r * TREBLE_STEP * i, y, r, side * speed, 0f,
                 Color.red(color) / 255f * a, Color.green(color) / 255f * a, Color.blue(color) / 255f * a))
         }
     }
@@ -228,25 +248,33 @@ class FluidView(context: Context) : GLSurfaceView(context) {
         /** Musik-Schüsse: ab welcher Stärke, Farbmenge (gesamt), Dicke (Vielfaches eines Tupfers), Tempo (Pixel/s), Tupfer je Schuss. */
         const val BASS_MIN = 0.08f
         /** Farbmenge eines Bass-Schusses: gleich wie bei den Höhen ([TREBLE_GAIN]), dazu die Wucht ([PUNCH_GAIN]). */
-        const val BASS_GAIN = 7f
+        const val BASS_GAIN = 4.5f
         const val BASS_SIZE = 1.45f
-        const val BASS_SPEED = 3600f
-        const val BASS_SHOT = 2
+        const val BASS_SPEED = 2000f
+        const val BASS_SHOT = 1
+        /** Bass-Schlag: Druckfront Höhe/Breite, Farbklecks (Vielfaches der Dicke), Mitte so weit vom Rand (Vielfaches der Dicke). */
+        const val BASS_STRETCH = 1.7f
+        const val BASS_DYE = 1.3f
+        /** Flaches Schub-Profil des Bass-Schlags (siehe [Impulse.flat]). */
+        const val BASS_FLAT = 2.5f
+        const val BASS_INSET = 0.3f
+        /** Leucht-Stoß des Bass-Schlags bei voller Wucht (wie volles Höhen-Flimmern), Abklingrate pro Sekunde. */
+        const val BLOOM_THUMP = 0.45f
+        const val THUMP_FADE = 9f
         const val TREBLE_MIN = 0.08f
         const val TREBLE_GAIN = 7f
         const val TREBLE_SIZE = 0.75f
         const val TREBLE_SPEED = 4600f
         const val TREBLE_SHOT = 3
-        /** Abstand der Tupfer im Schuss (Vielfaches der Dicke): Bass kurz und dick, Höhen lang und schlank. */
-        const val BASS_STEP = 0.45f
+        /** Abstand der Tupfer im Höhen-Schuss (Vielfaches der Dicke). */
         /** Wucht (großer Sprung) bei voller Stärke: Farbmenge (Bass), Dicke und Tempo als Zuschlag (1 = doppelt). */
-        const val PUNCH_GAIN = 1.5f
+        const val PUNCH_GAIN = 2.5f
         /** Bass-Strom (20 Tupfer/s): Farbmenge je Tupfer bei voller Menge, Dicke (Vielfaches eines Tupfers), Tempo (Pixel/s). */
         const val FLOW_GAIN = 0.35f
         const val FLOW_SIZE = 0.8f
         const val FLOW_SPEED = 1400f
-        const val PUNCH_SIZE = 0.35f
-        const val PUNCH_SPEED = 0.6f
+        const val PUNCH_SIZE = 0.6f
+        const val PUNCH_SPEED = 1.6f
         const val TREBLE_STEP = 0.8f
         /** Bloom: Gitter der ersten Stufe, Anzahl Stufen, Schwelle mit weichem Übergang, Stärke, Flimmern durch Höhen. */
         const val BLOOM_GRID = 256
@@ -458,8 +486,11 @@ class FluidView(context: Context) : GLSurfaceView(context) {
             val music = now - waveAt < WAVE_HOLD_MS * max(waveStrength / WAVE_STRENGTH, 1f)
             val k = if (music) max(strength, waveStrength) else max(strength, 0.1f)
             // Bloom nur zur Musik; Höhen lassen ihn flimmern, An- und Abschwellen weich
-            val bloomTarget = if (music) BLOOM_AMOUNT + BLOOM_SHIMMER * shimmer else 0f
-            bloomShown += (bloomTarget - bloomShown) * min(1f, dt * 14f)
+            // Bass-Schlag mit Wucht: sofort hell, dann schnell zurück; nie dunkler als die Höhen, aber auch nicht obendrauf
+            val hit = thump
+            thump = hit * exp(-THUMP_FADE * dt)
+            val bloomTarget = if (music) BLOOM_AMOUNT + max(BLOOM_SHIMMER * shimmer, BLOOM_THUMP * hit) else 0f
+            bloomShown += (bloomTarget - bloomShown) * (if (bloomTarget > bloomShown) 1f else min(1f, dt * 14f))
 
             var applied = 0
             while (true) { applyImpulse(impulses.poll() ?: break, vel); applied++ }
@@ -534,24 +565,27 @@ class FluidView(context: Context) : GLSurfaceView(context) {
             impulseShader.use()
             glUniform2f(impulseShader.loc("center"), i.x / viewW, 1f - i.y / viewH)
             glUniform2f(impulseShader.loc("viewSize"), viewW.toFloat(), viewH.toFloat())
-            glUniform1f(impulseShader.loc("radius"), i.radius)
+            glUniform2f(impulseShader.loc("radius"), i.radius, i.radius * i.stretch)
+            glUniform1f(impulseShader.loc("profile"), i.flat)
             glEnable(GL_BLEND)
             glEnable(GL_SCISSOR_TEST)
 
             // Pixel/s → Zellen/s, y nach oben
             val cells = vel.cur.w.toFloat() / viewW
             glUniform4f(impulseShader.loc("amount"), i.vx * cells, -i.vy * cells, 0f, 0f)
-            splatInto(vel.cur, i)
+            splatInto(vel.cur, i, i.radius * max(1f, i.stretch))
+            glUniform2f(impulseShader.loc("radius"), i.radius * i.dyeScale, i.radius * i.dyeScale)
+            glUniform1f(impulseShader.loc("profile"), 1f)
             glUniform4f(impulseShader.loc("amount"), i.r, i.g, i.b, 0f)
-            splatInto(dye.cur, i)
+            splatInto(dye.cur, i, i.radius * i.dyeScale)
 
             glDisable(GL_SCISSOR_TEST)
             glDisable(GL_BLEND)
         }
 
-        private fun splatInto(t: Target, i: Impulse) {
+        private fun splatInto(t: Target, i: Impulse, radius: Float) {
             val s = t.w.toFloat() / viewW
-            val reach = i.radius * 3f * s
+            val reach = radius * 3f * s
             val cx = i.x * s
             val cy = (viewH - i.y) * s
             val x0 = (cx - reach).toInt().coerceIn(0, t.w)
@@ -604,11 +638,12 @@ private const val IMPULSE_FS = """
     out vec4 result;
     uniform vec2 center;
     uniform vec2 viewSize;
-    uniform float radius;
+    uniform vec2 radius;
+    uniform float profile;
     uniform vec4 amount;
     void main() {
-        vec2 d = (uv - center) * viewSize;
-        result = amount * exp(-dot(d, d) / (radius * radius));
+        vec2 d = (uv - center) * viewSize / radius;
+        result = amount * exp(-pow(dot(d, d), profile));
     }
 """
 
