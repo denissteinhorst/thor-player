@@ -21,14 +21,34 @@ class BottomActivity : Activity() {
     private lateinit var fluid: FluidView
     private lateinit var idleShade: IdleShade
     private lateinit var controls: FrameLayout
-    /** Drei-Finger-Wisch runter mit Fluid aus: Effekt sofort weg statt auszuklingen. */
-    private val swipeListener: () -> Unit = { if (!AppState.stickTouchpad) fluid.clear() }
-    private val hideControls = Runnable { if (AppState.spectrumVisible) showControls(false) }
+    private val hideControls = Runnable { if (controlsMayHide()) showControls(false) }
     /** Visualisierung/Uhr oben: Icons erst zeigen, nach ein paar Sekunden ausblenden; weg: wieder zeigen. */
-    private val spectrumListener: (Boolean) -> Unit = { visible ->
-        controls.removeCallbacks(hideControls)
+    private val spectrumListener: (Boolean) -> Unit = {
         showControls(true)
-        if (visible) controls.postDelayed(hideControls, CONTROLS_HIDE_MS)
+        scheduleHide()
+    }
+    /** Party-/Ruhe-Modus und Einstellungen: Ausblenden neu planen, Fluid zeigen oder ruhig stellen. */
+    private val modeListener: () -> Unit = {
+        if (!AppState.stickTouchpad) fluid.clear()
+        fluid.visibility = if (AppState.quietMode && !AppState.quietBottomEffect) View.INVISIBLE else View.VISIBLE
+        showControls(true)
+        scheduleHide()
+    }
+    private val quitListener: () -> Unit = { finishAndRemoveTask() }
+
+    /** Dürfen Icons und Steuerleiste gerade verschwinden? (Ruhe-Modus: immer; sonst nur bei Visualisierung oben) */
+    private fun controlsMayHide() = AppState.quietMode || AppState.spectrumVisible
+
+    /** Nach wie vielen ms Icons und Steuerleiste verschwinden; null = bleiben stehen. */
+    private fun controlsHideMs(): Long? = when {
+        AppState.quietMode -> AppState.quietControlsHide.takeIf { it > 0 }?.let { it * 1000L }
+        AppState.iconsAlways && (!AppState.partyMode || AppState.iconsAlwaysParty) -> null
+        else -> CONTROLS_HIDE_MS
+    }
+
+    private fun scheduleHide() {
+        controls.removeCallbacks(hideControls)
+        if (controlsMayHide()) controlsHideMs()?.let { controls.postDelayed(hideControls, it) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,14 +97,18 @@ class BottomActivity : Activity() {
         setContentView(root)
         // Wellen der Stick-Beleuchtung: links sitzt der Stick höher (Höhe in Anteilen des Touchpads)
         // Direkt vom Stick-Thread (die Tupfer-Warteschlange ist threadsicher), ohne Umweg über den Haupt-Thread
-        StickLights.onWave = { left, color, power, bass, width, punch -> fluid.wave(left, stickY(left), color, power, bass, width, punch) }
-        StickLights.onLevels = { treble -> fluid.levels(treble) }
-        StickLights.onFlow = { left, color, amount -> fluid.flow(left, stickY(left), color, amount) }
-        StickLights.onFluidBass = { power, punch -> fluid.bassKick(power, punch) }
+        // Nur wenn der untere Bildschirm in die Visualisierung einbezogen ist
+        StickLights.onWave = { left, color, power, bass, width, punch ->
+            if (AppState.vizBottom) fluid.wave(left, stickY(left), color, power, bass, width, punch)
+        }
+        StickLights.onLevels = { treble -> if (AppState.vizBottom) fluid.levels(treble) }
+        StickLights.onFlow = { left, color, amount -> if (AppState.vizBottom) fluid.flow(left, stickY(left), color, amount) }
+        StickLights.onFluidBass = { power, punch -> if (AppState.vizBottom) fluid.bassKick(power, punch) }
         idleShade = IdleShade(this, root)
         AppState.addSpectrumListener(spectrumListener)
-        AppState.addSwipeListener(swipeListener)
-        if (AppState.spectrumVisible) spectrumListener(true)
+        AppState.addModeListener(modeListener)
+        AppState.addQuitListener(quitListener)
+        modeListener()
         displayManager.registerDisplayListener(displayLogListener, null)
         goFullscreen()
     }
@@ -106,7 +130,8 @@ class BottomActivity : Activity() {
         displayManager.unregisterDisplayListener(displayLogListener)
         idleShade.release()
         AppState.removeSpectrumListener(spectrumListener)
-        AppState.removeSwipeListener(swipeListener)
+        AppState.removeModeListener(modeListener)
+        AppState.removeQuitListener(quitListener)
         StickLights.onWave = null
         StickLights.onLevels = null
         StickLights.onFlow = null
@@ -143,10 +168,9 @@ class BottomActivity : Activity() {
         idleShade.onInput()
         val handled = super.dispatchTouchEvent(ev)
         // Erst nach dem Zustellen einblenden, damit derselbe Tipp keinen Button auslöst
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN && AppState.spectrumVisible) {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && controlsMayHide()) {
             showControls(true)
-            controls.removeCallbacks(hideControls)
-            controls.postDelayed(hideControls, CONTROLS_HIDE_MS)
+            scheduleHide()
         }
         return handled
     }

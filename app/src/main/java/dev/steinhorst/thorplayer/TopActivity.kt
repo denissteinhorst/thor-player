@@ -40,13 +40,29 @@ class TopActivity : Activity(), TouchpadTarget {
     private var spectrumAuto = false
     private val idleListener: () -> Unit = {
         if (Idle.eqDue && spectrum.visibility != View.VISIBLE) {
-            showSpectrum(true, AppState.clockInsteadOfEq)
+            showSpectrum(true, AppState.quietMode)
             spectrumAuto = true
         } else if (!Idle.eqDue && spectrumAuto) {
             showSpectrum(false)
         }
     }
     private val displayLogListener by lazy { displayChangeListener { Log.i(TAG, "top: $it") } }
+
+    /** Party-Modus zeigt die Visualisierung, Ruhe-Modus die Uhr (jeweils nur beim Umschalten). */
+    private var lastParty = false
+    private var lastQuiet = false
+    private val modeListener: () -> Unit = {
+        if (AppState.partyMode != lastParty) {
+            lastParty = AppState.partyMode
+            padVisualizer(lastParty)
+        }
+        if (AppState.quietMode != lastQuiet) {
+            lastQuiet = AppState.quietMode
+            if (lastQuiet) showSpectrum(true, clock = true)
+            else if (spectrum.visibility == View.VISIBLE && spectrumClock) showSpectrum(false)
+        }
+    }
+    private val quitListener: () -> Unit = { finishAndRemoveTask() }
 
     /** Explorer anstelle des Karussells ein-/ausblenden. */
     private val explorerListener: (Boolean) -> Unit = { open ->
@@ -154,10 +170,14 @@ class TopActivity : Activity(), TouchpadTarget {
         applyLayout()
         idleShade = IdleShade(this, root)
         Idle.eqAvailable = {
-            !isSwapped(true) && (spectrum.visibility != View.VISIBLE || spectrumAuto) && (AppState.clockInsteadOfEq ||
+            !isSwapped(true) && (spectrum.visibility != View.VISIBLE || spectrumAuto) && (AppState.quietMode ||
                 checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
         }
         Idle.addListener(idleListener)
+        lastParty = AppState.partyMode
+        lastQuiet = AppState.quietMode
+        AppState.addModeListener(modeListener)
+        AppState.addQuitListener(quitListener)
         displayManager.registerDisplayListener(displayLogListener, null)
         AppState.addExplorerListener(explorerListener)
         AppState.addRootListener(rootListener)
@@ -186,6 +206,8 @@ class TopActivity : Activity(), TouchpadTarget {
         displayManager.unregisterDisplayListener(displayListener)
         displayManager.unregisterDisplayListener(displayLogListener)
         Idle.removeListener(idleListener)
+        AppState.removeModeListener(modeListener)
+        AppState.removeQuitListener(quitListener)
         Idle.eqAvailable = { false }
         AppState.setSpectrumVisible(false)
         idleShade.release()
@@ -407,14 +429,7 @@ class TopActivity : Activity(), TouchpadTarget {
     override fun padSkip(forward: Boolean): Boolean {
         // Doppeltipp auf einem markierten Ordner öffnet ihn, auf einem anderen als dem
         // laufenden Titel/Sender spielt er diesen (statt in der alten Liste weiterzuspringen)
-        when {
-            // Visualisierung/Uhr: die Liste darunter ist nicht zu sehen, also immer springen
-            padEq -> {}
-            padExplorer && explorer.focusedIsFolder() -> { explorer.openFocused(); return false }
-            padExplorer && explorer.focusedIsOtherTrack() -> { explorer.activateFocused(); return false }
-            padGrid && grid.focusedIsOther() -> { grid.activateFocused(); return false }
-            !padExplorer && !padGrid && !player.isLocal && carousel.centerIsOther() -> { carousel.extTap(); return false }
-        }
+        if (padOpenFocused()) return false
         val p = player
         Log.i(TAG, "top: touchpad skip ${if (forward) "next" else "previous"}")
         if (forward) p.next() else p.previous()
@@ -603,7 +618,24 @@ class TopActivity : Activity(), TouchpadTarget {
         toggleSpectrum(clock = false)
     }
 
+    /**
+     * Doppeltipp (Mitte oder außen) auf einem markierten Ordner öffnet ihn, auf einem anderen als dem
+     * laufenden Titel/Sender spielt er diesen. In Visualisierung/Uhr ist die Liste nicht zu sehen: nichts.
+     */
+    private fun padOpenFocused(): Boolean {
+        when {
+            padEq -> return false
+            padExplorer && explorer.focusedIsFolder() -> explorer.openFocused()
+            padExplorer && explorer.focusedIsOtherTrack() -> explorer.activateFocused()
+            padGrid && grid.focusedIsOther() -> grid.activateFocused()
+            !padExplorer && !padGrid && !player.isLocal && carousel.centerIsOther() -> carousel.extTap()
+            else -> return false
+        }
+        return true
+    }
+
     override fun padStop() {
+        if (padOpenFocused()) return
         Log.i(TAG, "top: touchpad stop")
         player.stop()
         if (padEq) spectrum.flash(SpectrumView.Flash.STOP)

@@ -60,9 +60,12 @@ object Idle {
         val idle = (SystemClock.uptimeMillis() - lastActivity) / 1000
         // „sofort“ heißt: kurz nach der letzten Berührung
         // Balken nur bei laufender Musik, die Uhr immer
-        val eq = AppState.eqAuto && idle >= maxOf(AppState.eqAutoDelay, MIN_DELAY_S) &&
-            (AppState.clockInsteadOfEq || AppState.player?.state == RadioPlayer.State.PLAYING) && eqAvailable()
-        val dim = AppState.dimEnabled && idle >= maxOf(AppState.dimDelay, MIN_DELAY_S)
+        // Ruhe-Modus: die Uhr kommt immer wieder (auch ohne Musik), gedimmt wird nach seiner eigenen Zeit
+        val quiet = AppState.quietMode
+        val eq = (quiet || AppState.eqAuto) && idle >= maxOf(AppState.eqAutoDelay, MIN_DELAY_S) &&
+            (quiet || AppState.player?.state == RadioPlayer.State.PLAYING) && eqAvailable()
+        val dim = if (quiet) AppState.quietDim > 0 && idle >= maxOf(AppState.quietDim, MIN_DELAY_S)
+            else AppState.dimEnabled && idle >= maxOf(AppState.dimDelay, MIN_DELAY_S)
         val o = AppState.offEnabled && idle >= AppState.offDelay
         if (!force && eq == eqDue && dim == dimmed && o == off) return
         eqDue = eq; dimmed = dim; off = o

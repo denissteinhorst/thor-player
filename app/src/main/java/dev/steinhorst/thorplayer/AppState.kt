@@ -160,7 +160,7 @@ object AppState {
         set(value) { audioPrefs?.edit()?.putBoolean("stick_follow_eq", value)?.apply() }
     /** Links die Tiefen (Bass), rechts die Höhen; sonst beide im Takt. */
     var stickSplit: Boolean
-        get() = audioPrefs?.getBoolean("stick_split", false) ?: false
+        get() = audioPrefs?.getBoolean("stick_split", true) ?: true
         set(value) { audioPrefs?.edit()?.putBoolean("stick_split", value)?.apply() }
     /** Bei jedem Ausschlag eine Welle vom jeweiligen Stick aus über das Touchpad schicken. */
     var stickTouchpad: Boolean
@@ -188,11 +188,6 @@ object AppState {
         get() = audioPrefs?.getInt("eq_auto_delay", 15) ?: 15
         set(value) { audioPrefs?.edit()?.putInt("eq_auto_delay", value)?.apply(); Idle.settingsChanged() }
 
-    /** Im Ruhezustand die Uhr statt der Balken zeigen. */
-    var clockInsteadOfEq: Boolean
-        get() = audioPrefs?.getBoolean("clock_instead", false) ?: false
-        set(value) { audioPrefs?.edit()?.putBoolean("clock_instead", value)?.apply(); Idle.settingsChanged() }
-
     /** Oben mittig dauerhaft „Interpret - Titel“ in der Visualisierung zeigen. */
     var spectrumShowSong: Boolean
         get() = audioPrefs?.getBoolean("spectrum_show_song", true) ?: true
@@ -208,37 +203,129 @@ object AppState {
         get() = audioPrefs?.getBoolean("fluid_bass_zoom", true) ?: true
         set(value) { audioPrefs?.edit()?.putBoolean("fluid_bass_zoom", value)?.apply() }
 
-    // --- Drei-Finger-Wisch auf dem Touchpad: hoch schaltet die gewählten Punkte ein, runter aus ---
+    /** Der untere Bildschirm reagiert auf die Musik (Wellen, Bass-Schlag); aus = er bleibt ruhig. */
+    var vizBottom: Boolean
+        get() = audioPrefs?.getBoolean("viz_bottom", true) ?: true
+        set(value) { audioPrefs?.edit()?.putBoolean("viz_bottom", value)?.apply() }
 
-    var swipeEq: Boolean
-        get() = audioPrefs?.getBoolean("swipe_eq", true) ?: true
-        set(value) { audioPrefs?.edit()?.putBoolean("swipe_eq", value)?.apply() }
-    var swipeEqBounce: Boolean
-        get() = audioPrefs?.getBoolean("swipe_eq_bounce", false) ?: false
-        set(value) { audioPrefs?.edit()?.putBoolean("swipe_eq_bounce", value)?.apply() }
-    var swipeFluid: Boolean
-        get() = audioPrefs?.getBoolean("swipe_fluid", false) ?: false
-        set(value) { audioPrefs?.edit()?.putBoolean("swipe_fluid", value)?.apply() }
-    var swipeFluidBounce: Boolean
-        get() = audioPrefs?.getBoolean("swipe_fluid_bounce", false) ?: false
-        set(value) { audioPrefs?.edit()?.putBoolean("swipe_fluid_bounce", value)?.apply() }
-    var swipeStickGlow: Boolean
-        get() = audioPrefs?.getBoolean("swipe_stick_glow", false) ?: false
-        set(value) { audioPrefs?.edit()?.putBoolean("swipe_stick_glow", value)?.apply() }
+    /** Eigenes Farbprofil der Visualisierung: Farbe links und rechts (die Sticks übernehmen sie). */
+    var customLeft: Int
+        get() = audioPrefs?.getInt("custom_left", 0xFF00E5FF.toInt()) ?: 0xFF00E5FF.toInt()
+        set(value) { audioPrefs?.edit()?.putInt("custom_left", value)?.apply() }
+    var customRight: Int
+        get() = audioPrefs?.getInt("custom_right", 0xFFFF3080.toInt()) ?: 0xFFFF3080.toInt()
+        set(value) { audioPrefs?.edit()?.putInt("custom_right", value)?.apply() }
 
-    /** Drei-Finger-Wisch: die gewählten Einstellungen ein- bzw. ausschalten (die Visualisierung oben macht der Wisch selbst). */
-    fun applySwipe(on: Boolean) {
-        if (swipeEqBounce) spectrumBassZoom = on
-        if (swipeFluid) stickTouchpad = on
-        if (swipeFluidBounce) fluidBassZoom = on
-        if (swipeStickGlow) stickLights = on
-        Log.i(TAG, "swipe: ${if (on) "on" else "off"} eq=$swipeEq eqBounce=$swipeEqBounce " +
-            "fluid=$swipeFluid fluidBounce=$swipeFluidBounce sticks=$swipeStickGlow")
-        swipeListeners.toList().forEach { it() }
+    // --- Unterer Bildschirm: Icons und Steuerleiste ---
+
+    /** Icons und Steuerleiste unten nicht ausblenden, wenn oben die Visualisierung läuft. */
+    var iconsAlways: Boolean
+        get() = audioPrefs?.getBoolean("icons_always", false) ?: false
+        set(value) { audioPrefs?.edit()?.putBoolean("icons_always", value)?.apply(); notifyMode() }
+    /** … auch nicht im Party-Modus. */
+    var iconsAlwaysParty: Boolean
+        get() = audioPrefs?.getBoolean("icons_always_party", false) ?: false
+        set(value) { audioPrefs?.edit()?.putBoolean("icons_always_party", value)?.apply(); notifyMode() }
+
+    // --- Party- und Ruhe-Modus (schließen sich gegenseitig aus) ---
+
+    /** Party-Modus: alle Effekte an. Der Drei-Finger-Wisch schaltet nur ihn (hoch = an, runter = aus). */
+    val partyMode: Boolean get() = audioPrefs?.getBoolean("party_mode", false) ?: false
+
+    fun setParty(on: Boolean) {
+        if (on && quietMode) setQuiet(false)
+        audioPrefs?.edit()?.putBoolean("party_mode", on)?.apply()
+        spectrumBassZoom = on
+        stickTouchpad = on
+        fluidBassZoom = on
+        stickLights = on
+        Log.i(TAG, "state: party ${if (on) "on" else "off"}")
+        notifyMode()
     }
-    private val swipeListeners = mutableListOf<() -> Unit>()
-    fun addSwipeListener(l: () -> Unit) { swipeListeners += l }
-    fun removeSwipeListener(l: () -> Unit) { swipeListeners -= l }
+
+    /** Ruhe-Modus: Uhr oben, eigenes Farbprofil, unten ruhig, früher dimmen. Der Wisch schaltet ihn nie. */
+    val quietMode: Boolean get() = audioPrefs?.getBoolean("quiet_mode", false) ?: false
+
+    fun setQuiet(on: Boolean) {
+        if (on && partyMode) setParty(false)
+        audioPrefs?.edit()?.putBoolean("quiet_mode", on)?.apply()
+        Log.i(TAG, "state: quiet ${if (on) "on" else "off"}")
+        Idle.settingsChanged()
+        notifyMode()
+    }
+
+    /** Farbprofil im Ruhe-Modus (ab Werk „Nacht“, rot). */
+    var quietPreset: Int
+        get() = audioPrefs?.getString("quiet_preset_name", null)
+            ?.let { name -> SpectrumPreset.ALL.indexOfFirst { it.name == name }.takeIf { it >= 0 } }
+            ?: SpectrumPreset.NIGHT
+        set(value) { audioPrefs?.edit()?.putString("quiet_preset_name", SpectrumPreset.ALL[value].name)?.apply() }
+    /** Im Ruhe-Modus unten trotzdem den Touchpad-Effekt zeigen (ab Werk: nichts). */
+    var quietBottomEffect: Boolean
+        get() = audioPrefs?.getBoolean("quiet_bottom", false) ?: false
+        set(value) { audioPrefs?.edit()?.putBoolean("quiet_bottom", value)?.apply(); notifyMode() }
+    /** Sekunden bis Icons und Steuerleiste unten im Ruhe-Modus verschwinden; 0 = nie. */
+    var quietControlsHide: Int
+        get() = audioPrefs?.getInt("quiet_controls", 5) ?: 5
+        set(value) { audioPrefs?.edit()?.putInt("quiet_controls", value)?.apply(); notifyMode() }
+    /** Sekunden bis zum Dimmen im Ruhe-Modus; 0 = nie. */
+    var quietDim: Int
+        get() = audioPrefs?.getInt("quiet_dim", 10) ?: 10
+        set(value) { audioPrefs?.edit()?.putInt("quiet_dim", value)?.apply(); Idle.settingsChanged() }
+
+    /** Farbprofil, das gerade gilt (im Ruhe-Modus das eigene). */
+    val activePreset: Int get() = if (quietMode) quietPreset else spectrumPreset
+
+    private val modeListeners = mutableListOf<() -> Unit>()
+    fun addModeListener(l: () -> Unit) { modeListeners += l }
+    fun removeModeListener(l: () -> Unit) { modeListeners -= l }
+    private fun notifyMode() = modeListeners.toList().forEach { it() }
+
+    /** App beenden (Schnellwahl der Schublade): beide Bildschirme schließen sich. */
+    fun quitApp() {
+        Log.i(TAG, "state: quit")
+        quitListeners.toList().forEach { it() }
+    }
+    private val quitListeners = mutableListOf<() -> Unit>()
+    fun addQuitListener(l: () -> Unit) { quitListeners += l }
+    fun removeQuitListener(l: () -> Unit) { quitListeners -= l }
+
+    /** Alle Einstellungen der Schublade auf Werkseinstellungen (Favoriten, Lautstärke, Ordner bleiben). */
+    fun resetSettings() {
+        audioPrefs?.edit()?.apply { SETTING_KEYS.forEach(::remove) }?.apply()
+        Log.i(TAG, "state: settings reset")
+        Idle.settingsChanged()
+        notifyMode()
+    }
+
+    private val SETTING_KEYS = listOf(
+        "fluid_color", "fluid_level", "spectrum_preset_name", "stick_lights", "stick_follow_eq", "stick_split",
+        "stick_touchpad", "stick_color_left", "stick_color_right", "stick_level", "eq_auto", "eq_auto_delay",
+        "spectrum_show_song", "spectrum_bass_zoom", "fluid_bass_zoom", "viz_bottom", "custom_left", "custom_right",
+        "icons_always", "icons_always_party", "party_mode", "quiet_mode", "quiet_preset_name", "quiet_bottom",
+        "quiet_controls", "quiet_dim", "dim_enabled", "dim_delay", "off_enabled", "off_delay",
+    )
+
+    /**
+     * Einmalig beim Umbau der Schublade (Einstellungen v2): Wer „Uhr statt Visualisierung“ an hatte, bekommt den
+     * Ruhe-Modus mit seinen bisherigen Farben und Zeiten; „Höhen und Tiefen trennen“ bleibt bei Bestandsnutzern aus.
+     */
+    private fun migrateSettings(p: SharedPreferences) {
+        if (p.getBoolean("settings_v2", false)) return
+        val e = p.edit()
+        val existing = p.all.isNotEmpty()
+        if (existing && !p.contains("stick_split")) e.putBoolean("stick_split", false)
+        if (p.getBoolean("clock_instead", false)) {
+            e.putBoolean("quiet_mode", true)
+            p.getString("spectrum_preset_name", null)?.let { e.putString("quiet_preset_name", it) }
+            e.putBoolean("quiet_bottom", true)
+            e.putInt("quiet_dim", if (p.getBoolean("dim_enabled", true)) p.getInt("dim_delay", 30) else 0)
+        }
+        listOf("clock_instead", "swipe_eq", "swipe_eq_bounce", "swipe_fluid", "swipe_fluid_bounce", "swipe_stick_glow")
+            .forEach(e::remove)
+        e.putBoolean("settings_v2", true).apply()
+        Log.i(TAG, "state: settings migrated to v2 (existing=$existing)")
+    }
 
     var dimEnabled: Boolean
         get() = audioPrefs?.getBoolean("dim_enabled", true) ?: true
@@ -403,7 +490,7 @@ object AppState {
         prefs = app.getSharedPreferences("favorites", Context.MODE_PRIVATE).also {
             favorites += it.getString("list", "")!!.split("\n").filter(String::isNotEmpty)
         }
-        audioPrefs = app.getSharedPreferences("audio", Context.MODE_PRIVATE)
+        audioPrefs = app.getSharedPreferences("audio", Context.MODE_PRIVATE).also(::migrateSettings)
         audio = app.getSystemService(AudioManager::class.java).also {
             it.registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
         }

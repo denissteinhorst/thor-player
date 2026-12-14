@@ -332,7 +332,7 @@ object StickLights {
         if (now - colorsAt < 200) return
         colorsAt = now
         val ctx = appContext ?: return
-        val index = AppState.spectrumPreset
+        val index = AppState.activePreset
         val preset = SpectrumPreset.ALL[index]
         rainbow = preset.followsTouch && AppState.fluidColor == null
         presetIndex = index

@@ -255,10 +255,8 @@ class TouchpadView(context: Context) : View(context) {
                         threeFired = true
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         android.util.Log.i(TAG, "touchpad: three-finger swipe ${if (dy < 0) "up" else "down"}")
-                        // Hoch = gewählte Punkte (Schublade, Tab „3x-Swipe“) an, runter = aus
-                        val on = dy < 0
-                        AppState.applySwipe(on)
-                        if (AppState.swipeEq) t.padVisualizer(on)
+                        // Hoch = Party-Modus an, runter = aus; den Ruhe-Modus schaltet der Wisch nie
+                        if (!AppState.quietMode) AppState.setParty(dy < 0)
                     }
                     return true
                 }

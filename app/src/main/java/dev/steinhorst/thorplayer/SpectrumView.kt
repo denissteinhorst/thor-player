@@ -190,7 +190,7 @@ class SpectrumView(context: Context) : View(context) {
 
     /** Verlauf neu bauen, wenn in der Schublade ein anderes Preset bzw. eine andere Touch-Farbe gewählt wurde. */
     private fun updateColors() {
-        val index = AppState.spectrumPreset
+        val index = AppState.activePreset
         val preset = SpectrumPreset.ALL[index]
         val colors = SpectrumPreset.previewColors(context, index)
         val key = index to colors.toList()
@@ -234,7 +234,7 @@ class SpectrumView(context: Context) : View(context) {
         animateLevels(dt)
         updateColors()
 
-        val preset = SpectrumPreset.ALL[AppState.spectrumPreset]
+        val preset = SpectrumPreset.ALL[AppState.activePreset]
         // Bass-Zoom nur fürs Spektrum (nicht Uhr, Titel, Spulen): Raster und Balken um die Mitte vergrößert
         val zoom = if (clock) 0f else kickZoom(now)
         val zoomed = zoom > 0f
@@ -311,7 +311,14 @@ class SpectrumView(context: Context) : View(context) {
         val barW = slot * 0.84f
         val r = segH / 2
         segPaint.shader = barPaint.shader
-        capPaint.shader = barPaint.shader
+        val cap = SpectrumPreset.ALL[AppState.activePreset].cap
+        if (cap != null) {
+            capPaint.shader = null
+            capPaint.color = cap
+        } else {
+            capPaint.shader = barPaint.shader
+            capPaint.alpha = (255 * CAP_ALPHA).toInt()
+        }
         ghostPaint.shader = barPaint.shader
 
         drawGlow(canvas, pad, slot, barW, bottom, segments, step)
@@ -761,6 +768,10 @@ class SpectrumPreset(
     val peak: Int = 0xFF5A5A5A.toInt(),
     val followsTouch: Boolean = false,
     val followsLeds: Boolean = false,
+    /** Eigenes Profil: Farbe links und rechts aus [AppState.customLeft]/[AppState.customRight]. */
+    val custom: Boolean = false,
+    /** Feste, deckende Farbe der Spitzenwert-Kappe; null = Balkenfarbe, halb durchsichtig. */
+    val cap: Int? = null,
     val solid: Boolean = false,
     val grid: Int? = null,
     val axis: Int = 0,
@@ -785,8 +796,13 @@ class SpectrumPreset(
             SpectrumPreset("Neon", c(0xFF00E5FF, 0xFF4060FF, 0xFF9B30FF, 0xFFE020D0, 0xFFFF3080), Direction.DIAGONAL),
             SpectrumPreset("Winamp", c(0xFF2FA82F, 0xFF46C23A, 0xFF8FCC2E, 0xFFE0C02A, 0xFFE8862C, 0xFFD8432A),
                 peak = 0xFFB4B4B4.toInt(), solid = true, grid = 0xFF1A2440.toInt(), axis = 0xFF2F5FB8.toInt()),
+            // Schwarz-Weiß: unten hell, darüber grau, Kappen weiß
+            SpectrumPreset("Schwarz", c(0xFFF0F0F0, 0xFF9A9A9A, 0xFF6A6A6A, 0xFF5E5E5E, 0xFF6A6A6A), cap = 0xFFFFFFFF.toInt()),
+            SpectrumPreset("Eigenes", LED_FALLBACK, Direction.HORIZONTAL, custom = true),
         )
         const val DEFAULT = 1
+        /** „Nacht“ (rot): ab Werk das Profil des Ruhe-Modus. */
+        val NIGHT = ALL.indexOfFirst { it.name == "Nacht" }
 
         /** Touch-Farbe als Verlauf von dunkel (unten) über die Farbe bis heller (oben); Regenbogen quer über die Balken. */
         fun touchColors(color: Int?): IntArray {
@@ -862,6 +878,7 @@ class SpectrumPreset(
             when {
                 it.followsTouch -> touchColors(AppState.fluidColor)
                 it.followsLeds -> ledColors(context)
+                it.custom -> intArrayOf(AppState.customLeft, AppState.customRight)
                 else -> it.colors
             }
         }
