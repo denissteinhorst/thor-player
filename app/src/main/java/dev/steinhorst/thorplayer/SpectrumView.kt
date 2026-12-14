@@ -535,9 +535,15 @@ class SpectrumView(context: Context) : View(context) {
         val scale = 1f + (FLASH_ZOOM - 1f) * ease
         val alpha = if (t < 0.15f) 1f else 1f - (t - 0.15f) / 0.85f
         flashPaint.alpha = (255 * alpha).toInt()
-        val cx = width / 2f
-        val cy = height / 2f
         val h = FLASH_SIZE_DP * density / 2 // halbe Höhe des Symbols
+        // Weiter/Zurück am rechten bzw. linken Rand (auch gezoomt mit Abstand zum Rand), alles andere mittig
+        val edge = FLASH_EDGE_DP * density + h * 1.3f * FLASH_ZOOM
+        val cx = when (kind) {
+            Flash.NEXT -> width - edge
+            Flash.PREVIOUS -> edge
+            else -> width / 2f
+        }
+        val cy = height / 2f
         canvas.save()
         canvas.scale(scale, scale, cx, cy)
         val p = flashPath
@@ -639,6 +645,8 @@ class SpectrumView(context: Context) : View(context) {
         const val FLASH_MS = 650f
         const val FLASH_ZOOM = 1.4f
         const val FLASH_SIZE_DP = 90
+        /** Abstand von Weiter/Zurück zum Bildschirmrand. */
+        const val FLASH_EDGE_DP = 20
         /** Abstand der Liedzeile vom oberen Rand. */
         const val SONG_TOP_DP = 16
         const val BARS = SpectrumBands.BARS

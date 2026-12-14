@@ -295,6 +295,7 @@ class ExplorerView(
         val e = row.entry
         val playing = e != null && !e.isDir && e.uri == playingUri && playState != RadioPlayer.State.IDLE
         row.playing = playing
+        row.paused = playing && playState == RadioPlayer.State.PAUSED
         val known = e?.takeIf { !it.isDir }?.let { durations[it.uri] }?.takeIf { it > 0 }
         if (!playing) {
             row.progress = 0f
@@ -839,8 +840,8 @@ class ExplorerView(
                     lastFolderTapAt = now
                 }
             }
-            // Stern links: Lieblingstitel umschalten, nicht abspielen
-            lastTouchX < dp(12 + 32) -> {
+            // Stern links (beim laufenden Titel eine Stelle weiter rechts): Lieblingstitel umschalten, nicht abspielen
+            isStarTap(e) -> {
                 AppState.toggleTrackFavorite(e)
                 // In der Favoritenliste verschwindet ein entfernter Titel direkt
                 if (favoritesMode) load() else adapter.notifyDataSetChanged()
@@ -852,6 +853,11 @@ class ExplorerView(
                 player.playQueue(tracks, tracks.indexOf(e))
             }
         }
+    }
+
+    private fun isStarTap(e: MusicEntry): Boolean {
+        val shifted = e.uri == playingUri && playState != RadioPlayer.State.IDLE
+        return if (shifted) lastTouchX >= dp(12 + 32) && lastTouchX < dp(12 + 32 + 32) else lastTouchX < dp(12 + 32)
     }
 
     /** Kopfzeile: Zurück-Chevron + Pfad. */
@@ -900,6 +906,7 @@ class ExplorerView(
         var entry: MusicEntry? = null
         var favorite = false
         var playing = false
+        var paused = false
         var progress = 0f
         var time: String? = null
         var scrubbing = false
@@ -942,7 +949,16 @@ class ExplorerView(
             val s = 9 * density
             when {
                 e.isDir -> { icon.alpha = 170; drawFolder(canvas, x + s, cy, s) }
-                else -> { icon.alpha = if (favorite) 255 else 150; drawStar(canvas, x + s, cy, s * 1.1f, filled = favorite) }
+                else -> {
+                    if (playing) {
+                        // Laufender Titel: Play- bzw. Pause-Symbol vorn, Stern rückt eine Stelle nach rechts
+                        icon.alpha = 255
+                        if (paused) drawPause(canvas, x + s, cy, s) else drawPlay(canvas, x + s, cy, s)
+                        x += s * 2 + 14 * density
+                    }
+                    icon.alpha = if (favorite) 255 else 150
+                    drawStar(canvas, x + s, cy, s * 1.1f, filled = favorite)
+                }
             }
             x += s * 2 + 14 * density
 
@@ -1010,6 +1026,25 @@ class ExplorerView(
             path.lineTo(cx - s, cy + s * 0.7f)
             path.close()
             canvas.drawPath(path, icon)
+        }
+
+        private fun drawPlay(canvas: Canvas, cx: Float, cy: Float, s: Float) {
+            icon.style = Paint.Style.FILL
+            path.reset()
+            path.moveTo(cx - s * 0.6f, cy - s * 0.85f)
+            path.lineTo(cx + s * 0.85f, cy)
+            path.lineTo(cx - s * 0.6f, cy + s * 0.85f)
+            path.close()
+            canvas.drawPath(path, icon)
+        }
+
+        private fun drawPause(canvas: Canvas, cx: Float, cy: Float, s: Float) {
+            icon.style = Paint.Style.FILL
+            val w = s * 0.5f
+            val h = s * 0.85f
+            val gap = s * 0.25f
+            canvas.drawRect(cx - gap - w, cy - h, cx - gap, cy + h, icon)
+            canvas.drawRect(cx + gap, cy - h, cx + gap + w, cy + h, icon)
         }
 
         private fun drawStar(canvas: Canvas, cx: Float, cy: Float, r: Float, filled: Boolean) {
