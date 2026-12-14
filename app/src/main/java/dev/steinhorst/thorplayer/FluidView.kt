@@ -123,6 +123,18 @@ class FluidView(context: Context) : GLSurfaceView(context) {
     /** Leucht-Stoß eines Bass-Schlags mit Wucht (0..1), klingt schnell ab. */
     @Volatile private var thump = 0f
 
+    /** Zeitpunkt (System.nanoTime) und Stärke des letzten Bass-Schlags, für den Zoom. */
+    @Volatile private var kickAt = 0L
+    @Volatile private var kickAmp = 0f
+
+    /** Zoomfaktor-Zuschlag jetzt: schnell rein ([KICK_ATTACK_MS]), weich zurück (Zeitkonstante [KICK_DECAY_MS]). */
+    private fun kickZoom(now: Long): Float {
+        if (kickAt == 0L) return 0f
+        val ms = (now - kickAt) / 1e6f
+        val env = if (ms < KICK_ATTACK_MS) ms / KICK_ATTACK_MS else exp(-(ms - KICK_ATTACK_MS) / KICK_DECAY_MS)
+        return if (env < 0.01f) 0f else KICK_ZOOM * kickAmp * env
+    }
+
     /**
      * Ausschlag eines Sticks am linken bzw. rechten Rand auf Höhe [fy] (Anteil der Höhe, von oben); [power] 0..1.
      * Ein Schuss aus dem Stick: mehrere Tupfer hintereinander auf einer geraden Linie ins Bild, alle mit demselben
@@ -150,6 +162,11 @@ class FluidView(context: Context) : GLSurfaceView(context) {
         if (bass) {
             // Aufleuchten nur bei Wucht (großer Sprung), quadratisch: normale Schläge leuchten praktisch nicht
             thump = max(thump, p * k * k)
+            // Bild zoomt kurz heran wie das Spektrum oben; Wucht bis doppelt so weit
+            if (AppState.spectrumBassZoom) {
+                kickAmp = (0.5f + 0.5f * sqrt(p)) * (1f + k)
+                kickAt = System.nanoTime()
+            }
             // Farbklecks ist größer als ein Tupfer: Menge je Fläche zurücknehmen, damit es nicht dauerhaft überstrahlt
             val ad = a / (BASS_DYE * BASS_DYE)
             push(Impulse(x0 + side * r * BASS_INSET, y, r, side * speed, 0f,
@@ -261,6 +278,10 @@ class FluidView(context: Context) : GLSurfaceView(context) {
         /** Leucht-Stoß des Bass-Schlags bei voller Wucht (wie volles Höhen-Flimmern), Abklingrate pro Sekunde. */
         const val BLOOM_THUMP = 0.45f
         const val THUMP_FADE = 9f
+        /** Bass-Zoom wie beim Spektrum ([SpectrumView]): höchstens so viel größer (Anteil), Anstieg und Abklingen in ms. */
+        const val KICK_ZOOM = 0.03f
+        const val KICK_ATTACK_MS = 35f
+        const val KICK_DECAY_MS = 130f
         const val TREBLE_MIN = 0.08f
         const val TREBLE_GAIN = 7f
         const val TREBLE_SIZE = 0.75f
@@ -545,6 +566,7 @@ class FluidView(context: Context) : GLSurfaceView(context) {
             displayShader.sampler("bloom", bloom[0], 1)
             glUniform1f(displayShader.loc("exposure"), EXPOSURE)
             glUniform1f(displayShader.loc("bloomAmount"), if (glow) bloomShown else 0f)
+            glUniform1f(displayShader.loc("zoom"), kickZoom(System.nanoTime()))
             run(null)
 
             if (now - lastInputAt > IDLE_AFTER_MS * max(k, 1f) && impulses.isEmpty()) renderMode = RENDERMODE_WHEN_DIRTY
@@ -745,15 +767,18 @@ private const val DISPLAY_FS = """
     uniform sampler2D bloom;
     uniform float exposure;
     uniform float bloomAmount;
+    uniform float zoom;
     float height(vec2 p) { vec3 c = texture(dye, p).rgb; return max(c.r, max(c.g, c.b)); }
     void main() {
+        // Bass-Zoom: um die Mitte vergrößert anzeigen
+        vec2 zuv = (uv - 0.5) / (1.0 + zoom) + 0.5;
         vec2 px = 1.0 / vec2(textureSize(dye, 0));
-        vec3 c = texture(dye, uv).rgb;
-        vec2 slope = vec2(height(uv + vec2(px.x, 0.0)) - height(uv - vec2(px.x, 0.0)),
-                          height(uv + vec2(0.0, px.y)) - height(uv - vec2(0.0, px.y)));
+        vec3 c = texture(dye, zuv).rgb;
+        vec2 slope = vec2(height(zuv + vec2(px.x, 0.0)) - height(zuv - vec2(px.x, 0.0)),
+                          height(zuv + vec2(0.0, px.y)) - height(zuv - vec2(0.0, px.y)));
         vec3 n = normalize(vec3(-slope * 4.0, 1.0));
         float light = mix(0.7, 1.0, clamp(dot(n, normalize(vec3(-0.4, 0.4, 1.0))), 0.0, 1.0));
-        c = c * light + texture(bloom, uv).rgb * bloomAmount;
+        c = c * light + texture(bloom, zuv).rgb * bloomAmount;
         result = vec4(1.0 - exp(-c * exposure), 1.0);
     }
 """
