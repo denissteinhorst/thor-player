@@ -27,6 +27,8 @@ interface TouchpadTarget {
      * false, wenn stattdessen der markierte Eintrag geöffnet/gespielt wurde.
      */
     fun padSkip(forward: Boolean): Boolean
+    /** Doppeltippen in der Mitte: Wiedergabe stoppen. */
+    fun padStop()
     /** Halten: Spulen beginnen; false, wenn gerade nicht gespult werden kann. */
     fun padHoldStart(): Boolean
     fun padHoldMove(fraction: Float)
@@ -43,7 +45,8 @@ interface TouchpadTarget {
  * Unsichtbares Touchpad auf dem unteren Bildschirm (Zwei-Bildschirm-Modus):
  * ein Finger = ziehen/tippen/halten+spulen/Randwischen, zwei Finger hoch/runter = scrollen,
  * drei Finger hoch/runter = Visualisierung zeigen/ausblenden,
- * Doppeltippen rechts/links = nächster/voriger Titel (danach zählt kurz jeder weitere Tipp ebenso),
+ * Doppeltippen in den äußeren 20 % rechts/links = nächster/voriger Titel (danach zählt kurz jeder weitere Tipp ebenso),
+ * Doppeltippen in der Mitte = Stopp,
  * ein Finger im Kreis = Lautstärke (rechtsrum lauter, linksrum leiser).
  */
 class TouchpadView(context: Context) : View(context) {
@@ -106,28 +109,52 @@ class TouchpadView(context: Context) : View(context) {
         return d
     }
 
-    // Tippen: einzeln = abspielen/pausieren (verzögert), doppelt = Titel wechseln
+    // Tippen: einzeln = abspielen/pausieren (verzögert), doppelt = Titel wechseln bzw. stoppen
     private var lastTapAt = 0L
     private var skipWindowUntil = 0L
     private val singleTap = Runnable { target?.padTap() }
 
+    /**
+     * Tippen: einfach überall = [TouchpadTarget.padTap] (verzögert, falls ein zweiter Tipp folgt);
+     * doppelt in den äußeren Streifen = Zurück/Weiter, in der Mitte = Stopp.
+     */
     private fun onTap(x: Float) {
         val t = target ?: return
-        val now = android.os.SystemClock.uptimeMillis()
-        val forward = x > width / 2f
+        onZoneTap(t, x, android.os.SystemClock.uptimeMillis())
+    }
+
+    /** Außen Zurück/Weiter Zurück/Weiter, Mitte Stopp; nach einem Sprung zählt kurz jeder Tipp außen als weiterer. */
+    private fun onZoneTap(t: TouchpadTarget, x: Float, now: Long) {
+        val fx = x / width
+        val side = when {
+            fx < SIDE_ZONE -> false
+            fx > 1f - SIDE_ZONE -> true
+            else -> null
+        }
         when {
-            // Nach einem Doppeltippen zählt kurz jeder weitere Tipp als Zurück/Weiter
-            now < skipWindowUntil -> skip(t, forward, now)
-            now - lastTapAt < DOUBLE_TAP_MS -> {
+            side != null && now < skipWindowUntil -> skip(t, side, now)
+            now - lastTapAt < DOUBLE_TAP_MS && side == lastTapSide -> {
                 removeCallbacks(singleTap)
-                skip(t, forward, now)
+                if (side != null) skip(t, side, now)
+                else {
+                    lastTapAt = 0
+                    skipWindowUntil = 0
+                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    t.padStop()
+                }
             }
             else -> {
+                // Anderer Bereich als der vorige, noch wartende Tipp: den vorigen gleich als einfachen Tipp ausführen
+                if (now - lastTapAt < DOUBLE_TAP_MS) { removeCallbacks(singleTap); t.padTap() }
+                skipWindowUntil = 0
                 lastTapAt = now
+                lastTapSide = side
                 postDelayed(singleTap, DOUBLE_TAP_MS)
             }
         }
     }
+    /** Bereich des letzten Tipps: false = links, true = rechts, null = Mitte. */
+    private var lastTapSide: Boolean? = null
 
     private fun skip(t: TouchpadTarget, forward: Boolean, now: Long) {
         lastTapAt = 0
@@ -140,6 +167,8 @@ class TouchpadView(context: Context) : View(context) {
     private companion object {
         const val DOUBLE_TAP_MS = 280L
         const val SKIP_WINDOW_MS = 700L
+        /** Breite der Sprung-Streifen links und rechts (Anteil der Breite). */
+        const val SIDE_ZONE = 0.2f
         /** Ab so viel Drehung (Grad) gilt die Ein-Finger-Geste als Kreis. */
         const val CIRCLE_ENTER = 240f
         /** Größter Richtungswechsel zwischen zwei Messpunkten, der noch als Kreis zählt. */

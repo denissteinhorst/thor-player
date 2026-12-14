@@ -193,6 +193,11 @@ object AppState {
         get() = audioPrefs?.getBoolean("clock_instead", false) ?: false
         set(value) { audioPrefs?.edit()?.putBoolean("clock_instead", value)?.apply(); Idle.settingsChanged() }
 
+    /** Oben mittig dauerhaft „Interpret - Titel“ in der Visualisierung zeigen. */
+    var spectrumShowSong: Boolean
+        get() = audioPrefs?.getBoolean("spectrum_show_song", true) ?: true
+        set(value) { audioPrefs?.edit()?.putBoolean("spectrum_show_song", value)?.apply() }
+
     /** Visualisierung zoomt bei jedem Bass-Puls kurz heran. */
     var spectrumBassZoom: Boolean
         get() = audioPrefs?.getBoolean("spectrum_bass_zoom", true) ?: true
@@ -357,6 +362,18 @@ object AppState {
     private val volumeGestureListeners = mutableListOf<(Boolean) -> Unit>()
     fun addVolumeGestureListener(l: (Boolean) -> Unit) { volumeGestureListeners += l }
     fun removeVolumeGestureListener(l: (Boolean) -> Unit) { volumeGestureListeners -= l }
+
+    /** Oben ist gerade Visualisierung oder Uhr zu sehen (der untere Bildschirm blendet dann seine Icons aus). */
+    var spectrumVisible = false
+        private set
+    fun setSpectrumVisible(visible: Boolean) {
+        if (spectrumVisible == visible) return
+        spectrumVisible = visible
+        spectrumListeners.toList().forEach { it(visible) }
+    }
+    private val spectrumListeners = mutableListOf<(Boolean) -> Unit>()
+    fun addSpectrumListener(l: (Boolean) -> Unit) { spectrumListeners += l }
+    fun removeSpectrumListener(l: (Boolean) -> Unit) { spectrumListeners -= l }
 
     fun addAudioListener(l: () -> Unit) { audioListeners += l }
     fun removeAudioListener(l: () -> Unit) { audioListeners -= l }

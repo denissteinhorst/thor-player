@@ -105,6 +105,20 @@ class FluidView(context: Context) : GLSurfaceView(context) {
         drop(fx * width, fy * height, nextColor(), BURST_BOOST, BURST_SPEED, k)
     }
 
+    /** Beim nächsten Bild alles löschen (Farbe, Strömung, Leuchten). */
+    @Volatile private var clearPending = false
+
+    /** Effekt sofort leeren statt ausklingen lassen (z. B. Drei-Finger-Wisch runter). */
+    fun clear() {
+        impulses.clear()
+        waveAt = 0L
+        thump = 0f
+        shimmer = 0f
+        kickAt = 0L
+        clearPending = true
+        requestRender()
+    }
+
     /** Zuletzt eine Stick-Welle angestoßen: so lange rechnet die Simulation mit [waveStrength]. */
     @Volatile private var waveAt = 0L
     /** Simulationsstärke nach Wellen: bestimmt, wie lange sie stehen bleiben (Sticks-Intensität). */
@@ -502,6 +516,23 @@ class FluidView(context: Context) : GLSurfaceView(context) {
 
         override fun onDrawFrame(gl: GL10?) {
             val vel = velocity ?: return
+            if (clearPending) {
+                clearPending = false
+                impulses.clear()
+                for (t in listOf(vel.cur, vel.next, dye.cur, dye.next, pressure.cur, pressure.next, curl, divergence) + bloom) {
+                    glBindFramebuffer(GL_FRAMEBUFFER, t.fbo)
+                    glViewport(0, 0, t.w, t.h)
+                    glClearColor(0f, 0f, 0f, 0f)
+                    glClear(GL_COLOR_BUFFER_BIT)
+                }
+                bloomShown = 0f
+                glBindFramebuffer(GL_FRAMEBUFFER, 0)
+                glViewport(0, 0, viewW, viewH)
+                glClearColor(0f, 0f, 0f, 1f)
+                glClear(GL_COLOR_BUFFER_BIT)
+                renderMode = RENDERMODE_WHEN_DIRTY
+                return
+            }
             val now = SystemClock.uptimeMillis()
             val dt = min((now - lastFrame) / 1000f, 1f / 60f)
             lastFrame = now

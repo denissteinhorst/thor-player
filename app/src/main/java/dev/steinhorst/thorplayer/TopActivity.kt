@@ -111,7 +111,8 @@ class TopActivity : Activity(), TouchpadTarget {
         player.listener = { variant, state ->
             carousel.setPlayback(variant, state)
             grid.setPlayback(variant, state)
-            if (variant != null) announced = null
+            if (variant != null && variant != shownStation) { announced = null; spectrum.setSong(null) }
+            shownStation = variant
         }
         player.trackListener = { track, state ->
             explorer.setPlaying(track?.uri, state)
@@ -122,6 +123,7 @@ class TopActivity : Activity(), TouchpadTarget {
             // "Interpret - Titel"; der Sendername allein ist kein Lied
             val song = !title.equals(variant.station, ignoreCase = true) && !title.equals(variant.name, ignoreCase = true)
             carousel.setStreamTitle(title.takeIf { song })
+            spectrum.setSong(title.takeIf { song })
             if (song) {
                 val parts = title.split(" - ", limit = 2)
                 if (parts.size == 2) spectrum.showTitle(parts[1].trim(), parts[0].trim())
@@ -134,7 +136,8 @@ class TopActivity : Activity(), TouchpadTarget {
         folderIcon = FolderIconView(this)
         gridIcon = GridIconView(this)
         controls = ControlsBar(this)
-        spectrum = SpectrumView(this).apply { visibility = View.GONE }
+        // Solange Visualisierung/Uhr zu sehen ist, kommt keine Berührung bei Karussell/Explorer darunter an
+        spectrum = SpectrumView(this).apply { visibility = View.GONE; setOnTouchListener { _, _ -> true } }
         spectrumIcon = SpectrumIconView(this).apply { setOnClickListener { toggleSpectrum(clock = false) } }
         clockIcon = ClockIconView(this).apply { setOnClickListener { toggleSpectrum(clock = true) } }
         root = FrameLayout(this).apply {
@@ -184,6 +187,7 @@ class TopActivity : Activity(), TouchpadTarget {
         displayManager.unregisterDisplayListener(displayLogListener)
         Idle.removeListener(idleListener)
         Idle.eqAvailable = { false }
+        AppState.setSpectrumVisible(false)
         idleShade.release()
         AppState.removeGridListener(gridListener)
         AppState.removeExplorerListener(explorerListener)
@@ -271,6 +275,8 @@ class TopActivity : Activity(), TouchpadTarget {
 
     /** Neuer lokaler Titel: Tags im Hintergrund lesen und in der Visualisierung einblenden (Dateiname als Rückfall). */
     private var announced: Uri? = null
+    /** Sender, für den die Liedzeile zuletzt galt (Zustandswechsel desselben Senders löschen sie nicht). */
+    private var shownStation: Variant? = null
     /** Titel/Interpret des laufenden lokalen Titels (aus den Tags). */
     private var nowPlaying: Pair<Uri, Pair<String, String?>>? = null
 
@@ -284,6 +290,7 @@ class TopActivity : Activity(), TouchpadTarget {
                     val shown = title ?: displayName(track.name)
                     nowPlaying = track.uri to (shown to artist)
                     spectrum.showTitle(shown, artist)
+                    spectrum.setSong(artist?.takeIf { it.isNotBlank() }?.let { "$it - $shown" } ?: shown)
                 }
             }
         }.start()
@@ -314,9 +321,11 @@ class TopActivity : Activity(), TouchpadTarget {
             spectrum.start(player.audioSessionId, clock)
         }
         if (show != visible) fade(spectrum, show)
-        // Icons verschwinden mit der Ansicht; ein Tipp auf den Bildschirm holt sie kurz zurück
+        AppState.setSpectrumVisible(show)
+        // Icons bleiben erst stehen und verschwinden nach ein paar Sekunden; ein Tipp holt sie zurück
         root.removeCallbacks(hideOverlayIcons)
-        showOverlayIcons(!show)
+        showOverlayIcons(true)
+        if (show) root.postDelayed(hideOverlayIcons, OVERLAY_ICONS_MS)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -385,6 +394,11 @@ class TopActivity : Activity(), TouchpadTarget {
     }
 
     override fun padTap() = when {
+        // Visualisierung/Uhr: Tippen = Abspielen/Pause, mit Symbol in der Mitte
+        padEq -> {
+            player.playPause()
+            spectrum.flash(if (player.isActive) SpectrumView.Flash.PLAY else SpectrumView.Flash.PAUSE)
+        }
         padExplorer -> explorer.tapFocused()
         padGrid -> grid.activateFocused()
         else -> carousel.extTap()
@@ -394,6 +408,8 @@ class TopActivity : Activity(), TouchpadTarget {
         // Doppeltipp auf einem markierten Ordner öffnet ihn, auf einem anderen als dem
         // laufenden Titel/Sender spielt er diesen (statt in der alten Liste weiterzuspringen)
         when {
+            // Visualisierung/Uhr: die Liste darunter ist nicht zu sehen, also immer springen
+            padEq -> {}
             padExplorer && explorer.focusedIsFolder() -> { explorer.openFocused(); return false }
             padExplorer && explorer.focusedIsOtherTrack() -> { explorer.activateFocused(); return false }
             padGrid && grid.focusedIsOther() -> { grid.activateFocused(); return false }
@@ -402,6 +418,7 @@ class TopActivity : Activity(), TouchpadTarget {
         val p = player
         Log.i(TAG, "top: touchpad skip ${if (forward) "next" else "previous"}")
         if (forward) p.next() else p.previous()
+        if (padEq) spectrum.flash(if (forward) SpectrumView.Flash.NEXT else SpectrumView.Flash.PREVIOUS)
         return true
     }
 
@@ -586,6 +603,12 @@ class TopActivity : Activity(), TouchpadTarget {
         toggleSpectrum(clock = false)
     }
 
+    override fun padStop() {
+        Log.i(TAG, "top: touchpad stop")
+        player.stop()
+        if (padEq) spectrum.flash(SpectrumView.Flash.STOP)
+    }
+
     override fun padEdgeEnabled() = padExplorer
 
     override fun padEdge(fromLeft: Boolean) {
@@ -641,4 +664,4 @@ class TopActivity : Activity(), TouchpadTarget {
 
 private const val REQUEST_SPECTRUM = 43
 /** So lange bleiben die Icons über Uhr/EQ nach einem Tipp sichtbar. */
-private const val OVERLAY_ICONS_MS = 4000L
+private const val OVERLAY_ICONS_MS = 5000L

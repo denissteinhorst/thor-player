@@ -133,8 +133,9 @@ class ColorDrawer(context: Context) : View(context) {
     private val presetY get() = contentTop + dp(52f)
     private fun presetX(i: Int) = left + (right - left) * i / SpectrumPreset.ALL.lastIndex
     private val eqRowY get() = contentTop + dp(134f)
-    private val clockRowY get() = contentTop + dp(238f)
-    private val zoomRowY get() = contentTop + dp(278f)
+    private val clockRowY get() = contentTop + dp(228f)
+    private val zoomRowY get() = contentTop + dp(264f)
+    private val songRowY get() = contentTop + dp(300f)
 
     // Tab „Display“
     private val dimRowY get() = contentTop + dp(18f)
@@ -411,6 +412,7 @@ class ColorDrawer(context: Context) : View(context) {
         // Nur Schalter: Uhr statt Balken, Bass-Zoom
         drawToggle(canvas, "Uhr statt Visualisierung", clockRowY, AppState.clockInsteadOfEq, a, 1f)
         drawToggle(canvas, "Zoom bei Bass", zoomRowY, AppState.spectrumBassZoom, a, 1f)
+        drawToggle(canvas, "Interpret und Titel oben", songRowY, AppState.spectrumShowSong, a, 1f)
     }
 
     private fun drawDisplay(canvas: Canvas, a: Float) {
@@ -648,12 +650,16 @@ class ColorDrawer(context: Context) : View(context) {
                         tap && toggleAt(x, y) != null -> toggle(toggleAt(x, y)!!)
                         tap && stickToggleAt(x, y) != null -> if (tab == Tab.SWIPE) toggleSwipe(stickToggleAt(x, y)!!)
                             else toggleStick(stickToggleAt(x, y)!!)
-                        tap && tab == Tab.SPECTRUM && abs(y - clockRowY) < dp(20f) -> {
+                        tap && tab == Tab.SPECTRUM && abs(y - clockRowY) < dp(18f) -> {
                             AppState.clockInsteadOfEq = !AppState.clockInsteadOfEq
                             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         }
-                        tap && tab == Tab.SPECTRUM && abs(y - zoomRowY) < dp(20f) -> {
+                        tap && tab == Tab.SPECTRUM && abs(y - zoomRowY) < dp(18f) -> {
                             AppState.spectrumBassZoom = !AppState.spectrumBassZoom
+                            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        }
+                        tap && tab == Tab.SPECTRUM && abs(y - songRowY) < dp(18f) -> {
+                            AppState.spectrumShowSong = !AppState.spectrumShowSong
                             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                         }
                         !moved -> if (onGrab(x, y)) animateTo(if (downProgress > 0.5f) 0f else 1f) else animateTo(downProgress)

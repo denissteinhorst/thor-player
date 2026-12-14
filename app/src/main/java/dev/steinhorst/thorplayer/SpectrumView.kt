@@ -55,6 +55,15 @@ class SpectrumView(context: Context) : View(context) {
         textAlign = Paint.Align.CENTER
         setShadowLayer(8 * density, 0f, 2 * density, Color.BLACK)
     }
+    /** Dauerhafte Zeile oben mittig: „Interpret - Titel“ (abschaltbar, [AppState.spectrumShowSong]). */
+    private var song: String? = null
+    private val songPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 22 * density
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = Paint.Align.CENTER
+        setShadowLayer(6 * density, 0f, 2 * density, Color.BLACK)
+    }
     private val backdropPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK }
     private val progressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     /** Spulen per Touchpad: Titelanzeige mit Fortschritt; nach dem Loslassen kurz stehen lassen, dann ausblenden. */
@@ -106,6 +115,30 @@ class SpectrumView(context: Context) : View(context) {
         titleSince = System.nanoTime()
         Log.i(TAG, "spectrum: title \"$title\" / ${this.subtitle}")
         postInvalidateOnAnimation()
+    }
+
+    /** Bedien-Symbol in der Mitte (Play, Pause, Stopp, Weiter, Zurück): erscheint, zoomt ein Stück und verblasst. */
+    enum class Flash { PLAY, PAUSE, STOP, NEXT, PREVIOUS }
+    private var flash: Flash? = null
+    private var flashSince = 0L
+    private val flashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.FILL
+        setShadowLayer(10 * density, 0f, 3 * density, Color.argb(160, 0, 0, 0))
+    }
+    private val flashPath = android.graphics.Path()
+
+    fun flash(kind: Flash) {
+        flash = kind
+        flashSince = System.nanoTime()
+        Log.i(TAG, "spectrum: flash $kind")
+        postInvalidateOnAnimation()
+    }
+
+    /** Laufendes Lied für die Zeile oben; null blendet sie aus. */
+    fun setSong(text: String?) {
+        song = text?.takeIf { it.isNotBlank() }
+        invalidate()
     }
 
     fun showScrub(title: String, artist: String?, positionMs: Int, durationMs: Int) {
@@ -218,11 +251,13 @@ class SpectrumView(context: Context) : View(context) {
             else -> drawSegmentedBars(canvas)
         }
         if (zoomed) canvas.restore()
+        drawSong(canvas)
         drawTitle(canvas)
         drawScrub(canvas)
+        drawFlash(canvas)
         if (!running) return
         // Uhr ohne Einblendungen: einmal pro Sekunde reicht
-        if (clock && title == null && scrubTitle == null) postInvalidateDelayed(1000 - System.currentTimeMillis() % 1000)
+        if (clock && title == null && scrubTitle == null && flash == null) postInvalidateDelayed(1000 - System.currentTimeMillis() % 1000)
         else postInvalidateOnAnimation()
     }
 
@@ -481,6 +516,54 @@ class SpectrumView(context: Context) : View(context) {
         return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
     }
 
+    /** „Interpret - Titel“ oben mittig, solange etwas läuft oder pausiert. */
+    private fun drawSong(canvas: Canvas) {
+        val text = song ?: return
+        if (!AppState.spectrumShowSong) return
+        val state = AppState.player?.state
+        if (state != RadioPlayer.State.PLAYING && state != RadioPlayer.State.BUFFERING && state != RadioPlayer.State.PAUSED) return
+        val line = TextUtils.ellipsize(text, songPaint, width * 0.9f, TextUtils.TruncateAt.END).toString()
+        canvas.drawText(line, width / 2f, SONG_TOP_DP * density - songPaint.ascent(), songPaint)
+    }
+
+    private fun drawFlash(canvas: Canvas) {
+        val kind = flash ?: return
+        val t = (System.nanoTime() - flashSince) / 1e6f / FLASH_MS
+        if (t >= 1f) { flash = null; return }
+        // Weich herauszoomen (schnell, dann langsamer), Deckkraft erst kurz voll, dann ausblenden
+        val ease = 1f - (1f - t) * (1f - t)
+        val scale = 1f + (FLASH_ZOOM - 1f) * ease
+        val alpha = if (t < 0.15f) 1f else 1f - (t - 0.15f) / 0.85f
+        flashPaint.alpha = (255 * alpha).toInt()
+        val cx = width / 2f
+        val cy = height / 2f
+        val h = FLASH_SIZE_DP * density / 2 // halbe Höhe des Symbols
+        canvas.save()
+        canvas.scale(scale, scale, cx, cy)
+        val p = flashPath
+        p.reset()
+        fun triangle(left: Float, right: Float) { p.moveTo(left, cy - h); p.lineTo(right, cy); p.lineTo(left, cy + h); p.close() }
+        val bar = h * 0.36f
+        when (kind) {
+            Flash.PLAY -> triangle(cx - h * 0.75f, cx + h * 0.95f)
+            Flash.PAUSE -> {
+                p.addRoundRect(cx - h * 0.75f, cy - h, cx - h * 0.75f + bar * 1.3f, cy + h, bar * 0.25f, bar * 0.25f, android.graphics.Path.Direction.CW)
+                p.addRoundRect(cx + h * 0.75f - bar * 1.3f, cy - h, cx + h * 0.75f, cy + h, bar * 0.25f, bar * 0.25f, android.graphics.Path.Direction.CW)
+            }
+            Flash.STOP -> p.addRoundRect(cx - h * 0.85f, cy - h * 0.85f, cx + h * 0.85f, cy + h * 0.85f, h * 0.12f, h * 0.12f, android.graphics.Path.Direction.CW)
+            Flash.NEXT -> {
+                triangle(cx - h, cx + h * 0.55f)
+                p.addRect(cx + h * 0.6f, cy - h, cx + h * 0.6f + bar, cy + h, android.graphics.Path.Direction.CW)
+            }
+            Flash.PREVIOUS -> {
+                p.moveTo(cx + h, cy - h); p.lineTo(cx - h * 0.55f, cy); p.lineTo(cx + h, cy + h); p.close()
+                p.addRect(cx - h * 0.6f - bar, cy - h, cx - h * 0.6f, cy + h, android.graphics.Path.Direction.CW)
+            }
+        }
+        canvas.drawPath(p, flashPaint)
+        canvas.restore()
+    }
+
     /** Titel mittig auf dunklem Grund: kurz einblenden, stehen lassen, langsam ausblenden. */
     private fun drawTitle(canvas: Canvas) {
         val t = title ?: return
@@ -552,6 +635,12 @@ class SpectrumView(context: Context) : View(context) {
         const val TITLE_HOLD_S = 4f
         const val TITLE_FADE_OUT_S = 0.8f
         const val SCRUB_LINGER_S = 1f
+        /** Bedien-Symbol: Dauer, Endgröße (Vielfaches) und Höhe. */
+        const val FLASH_MS = 650f
+        const val FLASH_ZOOM = 1.4f
+        const val FLASH_SIZE_DP = 90
+        /** Abstand der Liedzeile vom oberen Rand. */
+        const val SONG_TOP_DP = 16
         const val BARS = SpectrumBands.BARS
         const val FALL_PER_S = 1.6f
         const val PEAK_HOLD_S = 0.6f

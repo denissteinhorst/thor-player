@@ -10,6 +10,7 @@ import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
 import android.widget.FrameLayout
 
 /** Unterer Bildschirm: Icons oben, Touchpad (inkl. Doppeltippen = Titelwechsel), Steuerleiste unten. Nur im Zwei-Bildschirm-Modus. */
@@ -19,6 +20,16 @@ class BottomActivity : Activity() {
     private val displayLogListener by lazy { displayChangeListener { Log.i(TAG, "bottom: $it") } }
     private lateinit var fluid: FluidView
     private lateinit var idleShade: IdleShade
+    private lateinit var controls: FrameLayout
+    /** Drei-Finger-Wisch runter mit Fluid aus: Effekt sofort weg statt auszuklingen. */
+    private val swipeListener: () -> Unit = { if (!AppState.stickTouchpad) fluid.clear() }
+    private val hideControls = Runnable { if (AppState.spectrumVisible) showControls(false) }
+    /** Visualisierung/Uhr oben: Icons erst zeigen, nach ein paar Sekunden ausblenden; weg: wieder zeigen. */
+    private val spectrumListener: (Boolean) -> Unit = { visible ->
+        controls.removeCallbacks(hideControls)
+        showControls(true)
+        if (visible) controls.postDelayed(hideControls, CONTROLS_HIDE_MS)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,17 +51,20 @@ class BottomActivity : Activity() {
                 onRawTouch = fluid::touch
             }
             addView(touchpad, FrameLayout.LayoutParams(-1, -1))
-            addView(FolderIconView(context), FrameLayout.LayoutParams(dp(64), dp(64), Gravity.TOP or Gravity.END).apply {
+            // Icons und Steuerleiste gemeinsam, damit sie sich bei Visualisierung/Uhr oben ausblenden lassen
+            controls = FrameLayout(context).apply { isMotionEventSplittingEnabled = false }
+            addView(controls, FrameLayout.LayoutParams(-1, -1))
+            controls.addView(FolderIconView(context), FrameLayout.LayoutParams(dp(64), dp(64), Gravity.TOP or Gravity.END).apply {
                 topMargin = dp(12); marginEnd = dp(20)
             })
-            addView(GridIconView(context), FrameLayout.LayoutParams(dp(64), dp(64), Gravity.TOP or Gravity.START).apply {
+            controls.addView(GridIconView(context), FrameLayout.LayoutParams(dp(64), dp(64), Gravity.TOP or Gravity.START).apply {
                 topMargin = dp(12); marginStart = dp(20)
             })
             // Shuffle | Repeat oben mittig (nur in der Datei-Ansicht sichtbar)
-            addView(TransportBar(context, modesOnly = true), FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, dp(64), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            controls.addView(TransportBar(context, modesOnly = true), FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, dp(64), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
                 topMargin = dp(12)
             })
-            addView(ControlsBar(context), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(96), Gravity.BOTTOM).apply {
+            controls.addView(ControlsBar(context), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(96), Gravity.BOTTOM).apply {
                 bottomMargin = dp(12)
             })
             // Farbwahl für den Effekt, unten mittig hochziehbar; liegt über allem
@@ -68,6 +82,9 @@ class BottomActivity : Activity() {
         StickLights.onFlow = { left, color, amount -> fluid.flow(left, stickY(left), color, amount) }
         StickLights.onFluidBass = { power, punch -> fluid.bassKick(power, punch) }
         idleShade = IdleShade(this, root)
+        AppState.addSpectrumListener(spectrumListener)
+        AppState.addSwipeListener(swipeListener)
+        if (AppState.spectrumVisible) spectrumListener(true)
         displayManager.registerDisplayListener(displayLogListener, null)
         goFullscreen()
     }
@@ -88,6 +105,8 @@ class BottomActivity : Activity() {
     override fun onDestroy() {
         displayManager.unregisterDisplayListener(displayLogListener)
         idleShade.release()
+        AppState.removeSpectrumListener(spectrumListener)
+        AppState.removeSwipeListener(swipeListener)
         StickLights.onWave = null
         StickLights.onLevels = null
         StickLights.onFlow = null
@@ -122,7 +141,25 @@ class BottomActivity : Activity() {
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         idleShade.onInput()
-        return super.dispatchTouchEvent(ev)
+        val handled = super.dispatchTouchEvent(ev)
+        // Erst nach dem Zustellen einblenden, damit derselbe Tipp keinen Button auslöst
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && AppState.spectrumVisible) {
+            showControls(true)
+            controls.removeCallbacks(hideControls)
+            controls.postDelayed(hideControls, CONTROLS_HIDE_MS)
+        }
+        return handled
+    }
+
+    /** Icons und Steuerleiste weich ein- bzw. ausblenden. */
+    private fun showControls(show: Boolean) {
+        controls.animate().cancel()
+        if (show) {
+            controls.visibility = View.VISIBLE
+            controls.animate().alpha(1f).setDuration(200).start()
+        } else {
+            controls.animate().alpha(0f).setDuration(300).withEndAction { controls.visibility = View.GONE }.start()
+        }
     }
 
     /** Zurück darf diesen Bildschirm nicht schließen (Steuerung soll bleiben). */
@@ -137,3 +174,6 @@ class BottomActivity : Activity() {
     /** Höhe der Sticks neben dem Touchpad (Anteil von oben): links sitzt der Stick höher. */
     private fun stickY(left: Boolean) = if (left) 0.3f else 0.72f
 }
+
+/** So lange bleiben Icons und Steuerleiste unten bei Visualisierung/Uhr oben stehen. */
+private const val CONTROLS_HIDE_MS = 5000L
