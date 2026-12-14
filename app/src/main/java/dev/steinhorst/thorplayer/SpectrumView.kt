@@ -244,26 +244,117 @@ class SpectrumView(context: Context) : View(context) {
         }
     }
 
+    /** Glühen hinter den Segmenten: Balken klein in [glowBitmap] gemalt, weichgezeichnet und hochskaliert. */
+    private var glowBitmap: android.graphics.Bitmap? = null
+    private var glowCanvas: Canvas? = null
+    private var glowPixels = IntArray(0)
+    private var glowTmp = IntArray(0)
+    private val glowDrawPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+        alpha = (255 * GLOW_ALPHA).toInt()
+        blendMode = android.graphics.BlendMode.PLUS
+    }
+    private val glowSrc = android.graphics.Rect()
+    private val glowDst = android.graphics.RectF()
+    private val ghostPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val segPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    /** Spitzenwert-Kappe in der Balkenfarbe, halb durchsichtig ([CAP_ALPHA]). */
+    private val capPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { alpha = (255 * CAP_ALPHA).toInt() }
+
+    /**
+     * LED-Optik wie ein Studio-EQ: abgerundete Segmente, die unbeleuchteten darüber schwach sichtbar
+     * (nach oben auslaufend), dahinter ein weiches Glühen in der Balkenfarbe. Spitzenwert-Kappe in der Balkenfarbe, halb durchsichtig.
+     */
     private fun drawSegmentedBars(canvas: Canvas) {
         val pad = PAD_DP * density
         val areaH = height - 2 * pad
         val slot = (width - 2 * pad) / BARS
         val bottom = height - pad
-        val segH = 4 * density
+        val segH = 6 * density
         val segGap = 3 * density
         val step = segH + segGap
         val segments = ((areaH + segGap) / step).toInt()
-        val barW = slot * 0.8f
+        val barW = slot * 0.84f
+        val r = segH / 2
+        segPaint.shader = barPaint.shader
+        capPaint.shader = barPaint.shader
+        ghostPaint.shader = barPaint.shader
+
+        drawGlow(canvas, pad, slot, barW, bottom, segments, step)
+
+        val fade = max(4, (segments * GHOST_FADE).toInt())
         for (b in 0 until BARS) {
             val left = pad + b * slot + (slot - barW) / 2
             val lit = (level[b] * segments).toInt()
             for (s in 0 until lit) {
                 val y = bottom - s * step
-                canvas.drawRect(left, y - segH, left + barW, y, barPaint)
+                canvas.drawRoundRect(left, y - segH, left + barW, y, r, r, segPaint)
+            }
+            // Unbeleuchtete Segmente: knapp über dem Pegel noch zu ahnen, nach oben ins Schwarz
+            for (s in lit until minOf(segments, lit + fade)) {
+                val f = 1f - (s - lit).toFloat() / fade
+                ghostPaint.alpha = (255 * GHOST_ALPHA * f * f).toInt()
+                val y = bottom - s * step
+                canvas.drawRoundRect(left, y - segH, left + barW, y, r, r, ghostPaint)
             }
             // Kappe schwebt über dem höchsten Segment, das der Spitzenwert erreicht hat
             val capY = bottom - (peak[b] * segments).toInt() * step - segGap
-            canvas.drawRect(left, capY - segH * 1.6f, left + barW, capY, peakPaint)
+            canvas.drawRoundRect(left, capY - segH, left + barW, capY, r, r, capPaint)
+        }
+    }
+
+    private fun drawGlow(canvas: Canvas, pad: Float, slot: Float, barW: Float, bottom: Float, segments: Int, step: Float) {
+        val gw = max(1, width / GLOW_SCALE)
+        val gh = max(1, height / GLOW_SCALE)
+        var bmp = glowBitmap
+        if (bmp == null || bmp.width != gw || bmp.height != gh) {
+            bmp = android.graphics.Bitmap.createBitmap(gw, gh, android.graphics.Bitmap.Config.ARGB_8888)
+            glowBitmap = bmp
+            glowCanvas = Canvas(bmp).apply { scale(gw / width.toFloat(), gh / height.toFloat()) }
+            glowPixels = IntArray(gw * gh)
+            glowTmp = IntArray(gw * gh)
+        }
+        val gc = glowCanvas ?: return
+        gc.drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
+        // Etwas breiter als die Balken, damit das Licht auch in die Lücken fällt
+        val extra = (slot - barW) / 2 + slot * 0.1f
+        for (b in 0 until BARS) {
+            val lit = (level[b] * segments).toInt()
+            if (lit == 0) continue
+            val left = pad + b * slot + (slot - barW) / 2
+            gc.drawRect(left - extra, bottom - lit * step, left + barW + extra, bottom, barPaint)
+        }
+        bmp.getPixels(glowPixels, 0, gw, 0, 0, gw, gh)
+        repeat(2) {
+            boxBlur(glowPixels, glowTmp, gw, gh, GLOW_RADIUS, horizontal = true)
+            boxBlur(glowTmp, glowPixels, gw, gh, GLOW_RADIUS, horizontal = false)
+        }
+        bmp.setPixels(glowPixels, 0, gw, 0, 0, gw, gh)
+        glowSrc.set(0, 0, gw, gh)
+        glowDst.set(0f, 0f, width.toFloat(), height.toFloat())
+        canvas.drawBitmap(bmp, glowSrc, glowDst, glowDrawPaint)
+    }
+
+    /** Einfacher Kastenfilter über ARGB-Pixel (laufende Summe je Kanal), [src] nach [dst]. */
+    private fun boxBlur(src: IntArray, dst: IntArray, w: Int, h: Int, radius: Int, horizontal: Boolean) {
+        val len = if (horizontal) w else h
+        val lines = if (horizontal) h else w
+        val div = 2 * radius + 1
+        for (line in 0 until lines) {
+            fun idx(i: Int) = if (horizontal) line * w + i else i * w + line
+            var sa = 0; var sr = 0; var sg = 0; var sb = 0
+            for (i in -radius..radius) {
+                val p = src[idx(i.coerceIn(0, len - 1))]
+                sa += p ushr 24; sr += (p shr 16) and 0xFF; sg += (p shr 8) and 0xFF; sb += p and 0xFF
+            }
+            for (i in 0 until len) {
+                dst[idx(i)] = ((sa / div) shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
+                val out = src[idx((i - radius).coerceIn(0, len - 1))]
+                val inp = src[idx((i + radius + 1).coerceIn(0, len - 1))]
+                sa += (inp ushr 24) - (out ushr 24)
+                sr += ((inp shr 16) and 0xFF) - ((out shr 16) and 0xFF)
+                sg += ((inp shr 8) and 0xFF) - ((out shr 8) and 0xFF)
+                sb += (inp and 0xFF) - (out and 0xFF)
+            }
         }
     }
 
@@ -440,6 +531,15 @@ class SpectrumView(context: Context) : View(context) {
 
     companion object {
         const val PAD_DP = 24
+        /** EQ-Glühen: Verkleinerung der Glühfläche, Weichzeichner-Radius (in kleinen Pixeln) und Stärke. */
+        const val GLOW_SCALE = 10
+        const val GLOW_RADIUS = 3
+        const val GLOW_ALPHA = 0.55f
+        /** Unbeleuchtete Segmente: Helligkeit direkt über dem Pegel, Auslauf als Anteil der Segmentzahl. */
+        const val GHOST_ALPHA = 0.22f
+        const val GHOST_FADE = 0.45f
+        /** Deckkraft der Spitzenwert-Kappe. */
+        const val CAP_ALPHA = 0.5f
         /** Bass-Zoom: höchstens so viel größer (Anteil), Anstieg und Abklingen in ms. */
         const val KICK_ZOOM = 0.03f
         const val KICK_ATTACK_MS = 35f
@@ -473,6 +573,8 @@ class SpectrumBands {
     private val bandDb = FloatArray(BARS)
     /** Langzeit-Mittel je Band, um dauerhaft lautere Bänder (meist Bässe) auszugleichen. */
     private val bandAvg = FloatArray(BARS)
+    /** Leistung je FFT-Bin des letzten Frames. */
+    private var power = FloatArray(0)
 
     fun reset() {
         target.fill(0f)
@@ -484,14 +586,29 @@ class SpectrumBands {
         val bins = fft.size / 2
         val binHz = sampleHz / fft.size
         var frameMax = 0f
+        if (power.size != bins) power = FloatArray(bins)
+        for (i in 1 until bins) {
+            val re = fft[2 * i].toFloat()
+            val im = fft[2 * i + 1].toFloat()
+            power[i] = re * re + im * im
+        }
         for (b in 0 until BARS) {
-            val lo = (bandEdge(b) / binHz).toInt().coerceIn(1, bins - 1)
-            val hi = (bandEdge(b + 1) / binHz).toInt().coerceIn(lo + 1, bins)
-            var energy = 0f
-            for (i in lo until hi) {
-                val re = fft[2 * i].toFloat()
-                val im = fft[2 * i + 1].toFloat()
-                energy += re * re + im * im
+            val loHz = bandEdge(b)
+            val hiHz = bandEdge(b + 1)
+            val widthBins = (hiHz - loHz) / binHz
+            val energy = if (widthBins < 2f) {
+                // Band schmaler als das FFT-Raster (Bässe): zwischen den Nachbarwerten an der Bandmitte interpolieren,
+                // sonst lesen mehrere Bänder denselben Wert und schlagen als Gruppe aus
+                val pos = (sqrt(loHz * hiHz) / binHz).coerceIn(1f, bins - 1.001f)
+                val i = pos.toInt()
+                val f = pos - i
+                (power[i] * (1 - f) + power[i + 1] * f) * max(1f, widthBins)
+            } else {
+                val lo = (loHz / binHz).toInt().coerceIn(1, bins - 1)
+                val hi = (hiHz / binHz).toInt().coerceIn(lo + 1, bins)
+                var sum = 0f
+                for (i in lo until hi) sum += power[i]
+                sum
             }
             bandDb[b] = 10 * log10(max(energy, 1f))
             frameMax = max(frameMax, bandDb[b])
