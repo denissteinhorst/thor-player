@@ -88,7 +88,7 @@ class TopActivity : Activity(), TouchpadTarget {
         AppState.init(this)
         AppState.player = player
         StickLights.start(this, player)
-        StickLights.onBass = { power -> if (::spectrum.isInitialized) spectrum.bassKick(power) }
+        StickLights.onBass = { power, punch -> if (::spectrum.isInitialized) spectrum.bassKick(power, punch) }
         AppState.touchpadTarget = this
         AppState.keyHandler = ::handleKey
         AppState.revealPlaying = { explorer.revealPlaying() }

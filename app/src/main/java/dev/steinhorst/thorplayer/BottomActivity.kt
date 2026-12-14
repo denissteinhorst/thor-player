@@ -63,8 +63,9 @@ class BottomActivity : Activity() {
         setContentView(root)
         // Wellen der Stick-Beleuchtung: links sitzt der Stick höher (Höhe in Anteilen des Touchpads)
         // Direkt vom Stick-Thread (die Tupfer-Warteschlange ist threadsicher), ohne Umweg über den Haupt-Thread
-        StickLights.onWave = { left, color, power, bass, width -> fluid.wave(left, stickY(left), color, power, bass, width) }
+        StickLights.onWave = { left, color, power, bass, width, punch -> fluid.wave(left, stickY(left), color, power, bass, width, punch) }
         StickLights.onLevels = { treble -> fluid.levels(treble) }
+        StickLights.onFlow = { left, color, amount -> fluid.flow(left, stickY(left), color, amount) }
         idleShade = IdleShade(this, root)
         displayManager.registerDisplayListener(displayLogListener, null)
         goFullscreen()
@@ -88,6 +89,7 @@ class BottomActivity : Activity() {
         idleShade.release()
         StickLights.onWave = null
         StickLights.onLevels = null
+        StickLights.onFlow = null
         Log.i(TAG, "bottom: onDestroy")
         super.onDestroy()
     }

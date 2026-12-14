@@ -179,9 +179,10 @@ class SpectrumView(context: Context) : View(context) {
     @Volatile private var kickAmp = 0f
 
     /** Bass-Puls von [StickLights] (beliebiger Thread): die Balken zoomen kurz radial heran. */
-    fun bassKick(power: Float) {
+    fun bassKick(power: Float, punch: Float = 0f) {
         if (!AppState.spectrumBassZoom) return
-        kickAmp = 0.5f + 0.5f * sqrt(power.coerceIn(0f, 1f))
+        // Großer Sprung (Wucht): bis doppelt so weit
+        kickAmp = (0.5f + 0.5f * sqrt(power.coerceIn(0f, 1f))) * (1f + punch.coerceIn(0f, 1f))
         kickAt = System.nanoTime()
     }
 

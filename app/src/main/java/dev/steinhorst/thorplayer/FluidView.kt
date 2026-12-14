@@ -120,24 +120,43 @@ class FluidView(context: Context) : GLSurfaceView(context) {
      * kräftigen Schub. So steht sofort ein langgezogener Strahl da, der klar vom Stick ausgeht.
      * Bass: dicker, langer Strahl; Höhen: schlanker, kürzer.
      */
-    fun wave(fromLeft: Boolean, fy: Float, color: Int, power: Float, bass: Boolean, spread: Float = 1f) {
+    fun wave(fromLeft: Boolean, fy: Float, color: Int, power: Float, bass: Boolean, spread: Float = 1f, punch: Float = 0f) {
         if (width == 0) return
         val p = power.coerceIn(0f, 1f)
         if (p < (if (bass) BASS_MIN else TREBLE_MIN)) return
         touchWave()
-        if (DebugTrace.on) DebugTrace.log("W ${if (fromLeft) "L" else "R"} ${if (bass) "B" else "T"} $p $spread")
+        if (DebugTrace.on) DebugTrace.log("W ${if (fromLeft) "L" else "R"} ${if (bass) "B" else "T"} $p $spread $punch")
         val side = if (fromLeft) 1f else -1f
         val x0 = if (fromLeft) 0f else width.toFloat()
         val y = fy * height
         // [spread]: breiter, wenn die Nachbarfrequenzen mit ausschlagen (Farbmenge wächst mit der Fläche mit)
-        val r = radius(WAVE_STRENGTH) * (if (bass) BASS_SIZE else TREBLE_SIZE) * spread
+        // [punch] 0..1: großer Sprung (z. B. Einsatz nach einem Break) schießt mehr Farbe, schneller und breiter
+        val k = punch.coerceIn(0f, 1f)
+        val r = radius(WAVE_STRENGTH) * (if (bass) BASS_SIZE else TREBLE_SIZE) * spread * (1f + PUNCH_SIZE * k)
         val n = if (bass) BASS_SHOT else TREBLE_SHOT
-        val speed = (if (bass) BASS_SPEED else TREBLE_SPEED) * (0.5f + 0.5f * p)
-        val a = BRIGHTNESS * (if (bass) BASS_GAIN * p.pow(1.5f) else TREBLE_GAIN * p) / n * sqrt(spread)
+        val speed = (if (bass) BASS_SPEED else TREBLE_SPEED) * (0.5f + 0.5f * p) * (1f + PUNCH_SPEED * k)
+        // Helligkeit wie bei den Höhen (linear mit der Stärke); ein großer Sprung im EQ (Wucht) legt beim Bass drauf
+        val a = BRIGHTNESS / n * sqrt(spread) * (if (bass) BASS_GAIN * p * (1f + PUNCH_GAIN * k) else TREBLE_GAIN * p)
         for (i in 0 until n) {
             push(Impulse(x0 + side * r * (if (bass) BASS_STEP else TREBLE_STEP) * i, y, r, side * speed, 0f,
                 Color.red(color) / 255f * a, Color.green(color) / 255f * a, Color.blue(color) / 255f * a))
         }
+    }
+
+    /**
+     * Leiser Bass-Strom von den Sticks (bei jedem FFT, [amount] 0..1): ein kleiner, schwacher Tupfer vom Stick ins Bild,
+     * damit auch Bass ohne erkannten Kick sichtbar mitfließt.
+     */
+    fun flow(fromLeft: Boolean, fy: Float, color: Int, amount: Float) {
+        if (width == 0) return
+        val k = amount.coerceIn(0f, 1f)
+        touchWave()
+        val side = if (fromLeft) 1f else -1f
+        val r = radius(WAVE_STRENGTH) * FLOW_SIZE * (0.7f + 0.6f * k)
+        val x = (if (fromLeft) 0f else width.toFloat()) + side * r * 0.3f
+        val a = BRIGHTNESS * FLOW_GAIN * k
+        push(Impulse(x, fy * height, r, side * FLOW_SPEED * (0.4f + 0.6f * k), 0f,
+            Color.red(color) / 255f * a, Color.green(color) / 255f * a, Color.blue(color) / 255f * a))
     }
 
     /** Pegel von den Sticks bei jedem FFT: hält den Musik-Modus wach, Höhen steuern das Flimmern. */
@@ -208,7 +227,8 @@ class FluidView(context: Context) : GLSurfaceView(context) {
         const val WAVE_HOLD_MS = 2000L
         /** Musik-Schüsse: ab welcher Stärke, Farbmenge (gesamt), Dicke (Vielfaches eines Tupfers), Tempo (Pixel/s), Tupfer je Schuss. */
         const val BASS_MIN = 0.08f
-        const val BASS_GAIN = 7.5f
+        /** Farbmenge eines Bass-Schusses: gleich wie bei den Höhen ([TREBLE_GAIN]), dazu die Wucht ([PUNCH_GAIN]). */
+        const val BASS_GAIN = 7f
         const val BASS_SIZE = 1.45f
         const val BASS_SPEED = 3600f
         const val BASS_SHOT = 2
@@ -219,6 +239,14 @@ class FluidView(context: Context) : GLSurfaceView(context) {
         const val TREBLE_SHOT = 3
         /** Abstand der Tupfer im Schuss (Vielfaches der Dicke): Bass kurz und dick, Höhen lang und schlank. */
         const val BASS_STEP = 0.45f
+        /** Wucht (großer Sprung) bei voller Stärke: Farbmenge (Bass), Dicke und Tempo als Zuschlag (1 = doppelt). */
+        const val PUNCH_GAIN = 1.5f
+        /** Bass-Strom (20 Tupfer/s): Farbmenge je Tupfer bei voller Menge, Dicke (Vielfaches eines Tupfers), Tempo (Pixel/s). */
+        const val FLOW_GAIN = 0.35f
+        const val FLOW_SIZE = 0.8f
+        const val FLOW_SPEED = 1400f
+        const val PUNCH_SIZE = 0.35f
+        const val PUNCH_SPEED = 0.6f
         const val TREBLE_STEP = 0.8f
         /** Bloom: Gitter der ersten Stufe, Anzahl Stufen, Schwelle mit weichem Übergang, Stärke, Flimmern durch Höhen. */
         const val BLOOM_GRID = 256

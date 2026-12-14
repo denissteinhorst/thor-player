@@ -19,6 +19,7 @@ import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.sqrt
 
 /**
  * Lässt die Leuchtringe der Analogsticks (AYN Thor) wie eine Disco-Beleuchtung im Takt der Musik blitzen.
@@ -43,6 +44,12 @@ object StickLights {
     private const val PREVIEW_MS = 900L
     /** So viel später als das Touchpad gehen die LEDs an (GL-Bild plus Weg bis aufs Display, ca. 2 Bilder). */
     private const val LED_DELAY_MS = 30L
+    /** Kicks aus der eigenen Analyse so viel früher auslösen: Weg des Strahls bis aufs Display (GL-Bild, Anzeige). */
+    private const val BEAT_LEAD_MS = 30L
+    /** Bass-Strom: Anteil aus der Balkenhöhe (quadratisch), aus dem Anstieg je FFT, Mindestmenge. */
+    private const val FLOW_BASE = 0.35f
+    private const val FLOW_RISE = 1f
+    private const val FLOW_MIN = 0.03f
     /**
      * Zusätzliche Wartezeit vor dem Auswerten eines FFT. Der Visualizer gleicht die gemeldete Ausgabelatenz schon
      * selbst aus (liefert, was gerade zu hören ist), auch bei Bluetooth. Gemessen am 14.12.2026 (Lautsprecher,
@@ -82,9 +89,13 @@ object StickLights {
      * Welle auf dem Touchpad bei einem Ausschlag (gesetzt von der BottomActivity, aufgerufen auf dem Stick-Thread):
      * links/rechts, Farbe des Sticks, Stärke 0..1, Bass (sonst Höhen).
      */
-    @Volatile var onWave: ((left: Boolean, color: Int, power: Float, bass: Boolean, width: Float) -> Unit)? = null
+    @Volatile var onWave: ((left: Boolean, color: Int, power: Float, bass: Boolean, width: Float, punch: Float) -> Unit)? = null
     /** Bass-Puls mit Stärke 0..1 (für den Zoom der Visualisierung oben), aufgerufen auf dem Stick-Thread. */
-    @Volatile var onBass: ((power: Float) -> Unit)? = null
+    @Volatile var onBass: ((power: Float, punch: Float) -> Unit)? = null
+    /** Leiser Bass-Strom bei jedem FFT (links/rechts, Farbe, Menge 0..1), damit auch schwacher Bass im Fluid zu sehen ist. */
+    @Volatile var onFlow: ((left: Boolean, color: Int, amount: Float) -> Unit)? = null
+    /** Bass-Balken beim letzten FFT, für den Anstieg im Strom. */
+    private var flowPrev = 0f
     /** Höhen-Pegel (0..1) bei jedem FFT, fürs Flimmern des Leuchtens auf dem Touchpad. */
     @Volatile var onLevels: ((treble: Float) -> Unit)? = null
 
@@ -186,6 +197,7 @@ object StickLights {
         val playing = on && p != null && p.isActive && hasPermission()
         val preview = on && now - previewAt < PREVIEW_MS
         if (playing) attach(p!!.audioSessionId) else detach()
+        updateBeats(playing)
         if (playing && now - syncCheckedAt > 1000) {
             syncCheckedAt = now
             updateSync()
@@ -380,8 +392,9 @@ object StickLights {
         val bass = bassEdge.feed(db(low), totalDb, now)
         val treble = trebleEdge.feed(db(high), totalDb, now)
         // Neuer Ausschlag: Regenbogen bekommt je Stick eine neue Zufallsfarbe, das Touchpad eine Welle
-        val hitBass = bassEdge.hit
-        val hitTreble = trebleEdge.hit
+        // Läuft für den Titel die eigene Analyse ([BeatTrack]), kommen die Bass-Pulse von dort ([beatTick])
+        val hitBass = bassEdge.hit && beats == null
+        val hitTreble = trebleEdge.hit && beats == null
         if (DebugTrace.on) DebugTrace.log(String.format(Locale.ROOT, "F %.1f %.1f %.1f %.3f %.3f %d %d %s %d",
             rmsDb, db(low), db(high), bass, treble, if (hitBass) 1 else 0, if (hitTreble) 1 else 0,
             t.joinToString(",") { String.format(Locale.ROOT, "%.2f", it) }, player?.positionMs ?: -1))
@@ -392,6 +405,40 @@ object StickLights {
             Log.d(TAG, "sticks: rms ${rmsDb.toInt()} dB, pulses in ${(now - statAt) / 1000f}s: bass $statBass, treble $statTreble")
             statAt = now; statBass = 0; statTreble = 0
         }
+        lastBass = bass
+        lastTreble = treble
+        bassGlowTarget = bass * GLOW
+        trebleGlowTarget = treble * GLOW
+        if (owned && AppState.stickTouchpad) {
+            onLevels?.invoke(treble)
+            // Wie der EQ unten links: etwas mit der Höhe der Bass-Balken, deutlich mehr, wenn sie gerade steigen.
+            // Nicht im selben Takt wie ein Puls (der schießt ohnehin)
+            val rise = max(0f, barLeft - flowPrev)
+            val amount = (FLOW_BASE * barLeft * barLeft + FLOW_RISE * rise).coerceAtMost(1f)
+            if (!hitBass && amount > FLOW_MIN) onFlow?.let { f ->
+                f(true, shownColor[0], amount)
+                if (!AppState.stickSplit) f(false, shownColor[1], amount)
+            }
+        }
+        flowPrev = barLeft
+        // Puls-Stärke wie bei [BeatTrack]: mindestens 0,4, damit leisere Kicks im Fluid sichtbar bleiben
+        val bassPulse = if (hitBass) 0.4f + 0.6f * sqrt(bass) else bass
+        react(now, hitBass, hitTreble, bassPulse, if (hitBass) bassEdge.punch else 0f)
+    }
+
+    /** Letzte Pegel (0..1) aus dem FFT, für Pulse aus der eigenen Analyse. */
+    private var lastBass = 0f
+    private var lastTreble = 0f
+
+    /**
+     * Puls(e) zeigen: Farbwechsel, LED-Blitz, Bass-Zoom, Strahlen auf dem Touchpad. [bassPower]: Stärke des
+     * Bass-Pulses (aus dem FFT oder aus [BeatTrack]); Höhen und Strahlbreite kommen aus dem letzten FFT.
+     */
+    private fun react(now: Long, hitBass: Boolean, hitTreble: Boolean, bassPower: Float, punch: Float = 0f,
+                      treblePower: Float = lastTreble) {
+        val t = bands.target
+        val bass = bassPower
+        val treble = treblePower
         val split = AppState.stickSplit
         val hitLeft = if (split) hitBass else hitBass || hitTreble
         val hitRight = if (split) hitTreble else hitLeft
@@ -402,26 +449,96 @@ object StickLights {
         // Sonst blitzt die LED bei jeder Pegelzunahme, ohne dass auf dem Display etwas passiert.
         if (hitBass) {
             bassLevel = max(bassLevel, bass)
-            onBass?.invoke(bass)
+            onBass?.invoke(bass, punch)
         }
         if (hitTreble) trebleLevel = max(trebleLevel, treble)
-        bassGlowTarget = bass * GLOW
-        trebleGlowTarget = treble * GLOW
         if (!owned) return
         render(now, 0f)
         // Genau dann schreiben, wenn dieser Ausschlag an der Reihe ist (nicht erst beim nächsten Takt)
         handler?.postDelayed(flushLater, LED_DELAY_MS)
-        if (!AppState.stickTouchpad) return
-        onLevels?.invoke(treble)
+        if (!AppState.stickTouchpad || !(hitLeft || hitRight)) return
         val wave = onWave ?: return
         // Breite des Strahls: wie heftig die 2 Balken neben den Randbalken mit ausschlagen
         val spreadBass = spread(t[EDGE_BARS], t[EDGE_BARS + 1])
         val spreadTreble = spread(t[t.size - EDGE_BARS - 1], t[t.size - EDGE_BARS - 2])
-        // Ohne Trennung zählt, was gerade überwiegt
-        val bassWave = !split && bass >= treble
+        // Ohne Trennung zählt, was gerade überwiegt (ein Bass-Puls aus der eigenen Analyse ist immer Bass)
+        val bassWave = !split && (bass >= treble || hitBass && beats != null)
         fun width(isBass: Boolean) = if (isBass) spreadBass else spreadTreble
-        if (hitLeft) (split || bassWave).let { wave(true, shownColor[0], if (split) bass else max(bass, treble), it, width(it)) }
-        if (hitRight) (!split && bassWave).let { wave(false, shownColor[1], if (split) treble else max(bass, treble), it, width(it)) }
+        // Wucht nur für den Bass-Strahl (bei Trennung ist rechts Höhen)
+        if (hitLeft) (split || bassWave).let { wave(true, shownColor[0], if (split) bass else max(bass, treble), it, width(it), if (it) punch else 0f) }
+        if (hitRight) (!split && bassWave).let { wave(false, shownColor[1], if (split) treble else max(bass, treble), it, width(it), if (it) punch else 0f) }
+    }
+
+    // --- Bass-Pulse aus der eigenen Analyse lokaler Titel ---
+
+    /** Analyse des laufenden Titels, sobald fertig (sonst Pulse aus dem FFT). Nur auf dem Stick-Thread. */
+    private var beats: BeatTrack.Analysis? = null
+    /** Nächster fälliger Kick bzw. Höhen-Schlag in [beats] und die zuletzt gesehene Stelle im Titel (ms), um Sprünge zu erkennen. */
+    private var bassIndex = 0
+    private var trebleIndex = 0
+    private var beatSeenMs = -1L
+
+    /** Analyse für den laufenden lokalen Titel anstoßen bzw. übernehmen (aus [step]). */
+    private fun updateBeats(playing: Boolean) {
+        val ctx = appContext ?: return
+        val uri = if (playing) player?.currentTrack?.uri else null
+        BeatTrack.want(ctx, uri)
+        val a = BeatTrack.get(uri)
+        if (a === beats) return
+        beats = a
+        beatSeenMs = -1L
+        handler?.removeCallbacks(beatTick)
+        if (a != null) {
+            Log.i(TAG, "sticks: pulses from own analysis (${a.bass.size} kicks, ${a.treble.size} treble)")
+            handler?.post(beatTick)
+        }
+    }
+
+    /**
+     * Feuert jeden Kick und Höhen-Schlag genau dann, wenn er zu hören ist, minus [BEAT_LEAD_MS] (so lange braucht der
+     * Strahl bis aufs Display; die LEDs warten danach noch [LED_DELAY_MS]). Plant sich bis zum nächsten, höchstens 50 ms.
+     */
+    private val beatTick = object : Runnable {
+        override fun run() {
+            val h = handler ?: return
+            val a = beats ?: return
+            val us = player?.audibleTimeUs()
+            if (us == null) { beatSeenMs = -1L; h.postDelayed(this, 100); return }
+            val ms = us / 1000 + BEAT_LEAD_MS
+            // Erster Lauf, Sprung (Spulen) oder Rücksprung: ab hier weiterzählen, Verpasstes nicht nachholen
+            if (beatSeenMs < 0 || ms < beatSeenMs - 50 || ms > beatSeenMs + 500) {
+                bassIndex = a.bass.indexFrom(ms - 10)
+                trebleIndex = a.treble.indexFrom(ms - 10)
+            }
+            beatSeenMs = ms
+            val now = SystemClock.uptimeMillis()
+            // Fällige Schläge je Band: nur frische zeigen (nach einem Hänger nicht mehrere auf einmal)
+            var bassHit = -1
+            while (bassIndex < a.bass.size && a.bass.timesMs[bassIndex] <= ms + 2) {
+                if (ms - a.bass.timesMs[bassIndex] < 60) bassHit = bassIndex
+                bassIndex++
+            }
+            var trebleHit = -1
+            while (trebleIndex < a.treble.size && a.treble.timesMs[trebleIndex] <= ms + 2) {
+                if (ms - a.treble.timesMs[trebleIndex] < 60) trebleHit = trebleIndex
+                trebleIndex++
+            }
+            if (bassHit >= 0 || trebleHit >= 0) {
+                if (DebugTrace.on) DebugTrace.log("K $ms ${if (bassHit >= 0) a.bass.timesMs[bassHit] else -1} " +
+                    "${if (trebleHit >= 0) a.treble.timesMs[trebleHit] else -1}")
+                if (bassHit >= 0) statBass++
+                if (trebleHit >= 0) statTreble++
+                react(now, bassHit >= 0, trebleHit >= 0,
+                    if (bassHit >= 0) a.bass.power[bassHit] else lastBass,
+                    if (bassHit >= 0) a.bass.punch[bassHit] else 0f,
+                    if (trebleHit >= 0) a.treble.power[trebleHit] else lastTreble)
+            }
+            val next = minOf(
+                if (bassIndex < a.bass.size) a.bass.timesMs[bassIndex].toLong() else Long.MAX_VALUE,
+                if (trebleIndex < a.treble.size) a.treble.timesMs[trebleIndex].toLong() else Long.MAX_VALUE)
+            val wait = if (next == Long.MAX_VALUE) 200L else (next - ms).coerceIn(1L, 50L)
+            h.postDelayed(this, wait)
+        }
     }
 
     /**
@@ -439,6 +556,9 @@ object StickLights {
         private var lastHit = 0L
         /** Messwerte des letzten [feed] für den Mitschnitt: Anstieg, Pegel, Spitze, Anteil, Anteil-Spitze, ms seit Puls. */
         var debug = ""
+        /** Wucht des letzten Pulses 0..1: wie weit der Sprung über einem gewöhnlichen Schlag liegt (FFT-Takt, gröber). */
+        var punch = 0f
+            private set
         /** Ergebnis des letzten [feed]: Puls ja/nein. */
         var hit = false
             private set
@@ -469,6 +589,7 @@ object StickLights {
             sharePeak = max(share, sharePeak - SHARE_RELEASE_DB_PER_S * dt)
             val strong = !shareGate || share > sharePeak - SHARE_WINDOW_DB
             hit = rise > riseDb && db > peak - HIT_WINDOW_DB && now - lastHit > MIN_HIT_MS && strong
+            punch = if (hit) ((rise - riseDb - PUNCH_FROM_DB) / PUNCH_SPAN_DB).coerceIn(0f, 1f) else 0f
             if (DebugTrace.on) debug = String.format(Locale.ROOT, "%.1f %.1f %.1f %.1f %.1f %d",
                 rise, db, peak, share, sharePeak, now - lastHit)
             if (hit) lastHit = now
@@ -484,6 +605,9 @@ object StickLights {
             /** Erholung des Anteils-Filters; mit 0,5 dB/s sperrte er nach einer lauten Stelle noch +20-dB-Kicks. */
             const val SHARE_RELEASE_DB_PER_S = 3f
             const val SHARE_WINDOW_DB = 3f
+            /** Wucht: ab so viel dB über der Puls-Schwelle, voll nach weiteren [PUNCH_SPAN_DB]. */
+            const val PUNCH_FROM_DB = 6f
+            const val PUNCH_SPAN_DB = 14f
         }
     }
 

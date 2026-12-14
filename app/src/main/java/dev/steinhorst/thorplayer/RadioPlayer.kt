@@ -16,7 +16,7 @@ class RadioPlayer(context: Context) {
     var current: Variant? = null
         private set
     /** Laufender lokaler Titel (null, wenn Radio läuft). */
-    var currentTrack: MusicEntry? = null
+    @Volatile var currentTrack: MusicEntry? = null
         private set
     var state = State.IDLE
         private set
@@ -49,8 +49,8 @@ class RadioPlayer(context: Context) {
     private var queue = emptyList<MusicEntry>()
     private var queueIndex = 0
 
-    private var player: MediaPlayer? = null
-    private var prepared = false
+    @Volatile private var player: MediaPlayer? = null
+    @Volatile private var prepared = false
     /** Beim nächsten Start dieses Titels hierhin springen (Fortsetzen nach Neustart). */
     private var resumeAtMs = 0
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -65,6 +65,18 @@ class RadioPlayer(context: Context) {
     /** Position/Länge des lokalen Titels in ms (0, solange unbekannt oder Radio läuft). */
     val positionMs: Int get() = player?.takeIf { prepared }?.currentPosition ?: if (currentTrack != null) resumeAtMs else 0
     val durationMs: Int get() = if (currentTrack != null) player?.takeIf { prepared }?.duration?.coerceAtLeast(0) ?: 0 else 0
+
+    /**
+     * Gerade hörbare Stelle des lokalen Titels in µs, aus dem Audio-Zeitstempel des Players (berücksichtigt die
+     * Ausgabelatenz, wackelt nicht wie [positionMs]). Null, solange unbekannt, pausiert oder Radio. Von jedem Thread.
+     */
+    fun audibleTimeUs(): Long? {
+        if (currentTrack == null) return null
+        val p = player?.takeIf { prepared } ?: return null
+        val ts = try { p.timestamp } catch (_: Exception) { null } ?: return null
+        if (ts.mediaClockRate <= 0f) return null
+        return ts.anchorMediaTimeUs + ((System.nanoTime() - ts.anchorSystemNanoTime) / 1000 * ts.mediaClockRate).toLong()
+    }
 
     val isLocal: Boolean get() = currentTrack != null
     val isActive: Boolean get() = state == State.PLAYING || state == State.BUFFERING
