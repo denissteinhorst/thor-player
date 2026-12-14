@@ -64,7 +64,7 @@ class ColorDrawer(context: Context) : View(context) {
         set(value) { field = value; invalidate() }
     private var animator: ValueAnimator? = null
 
-    private enum class Tab(val label: String) { TOUCHPAD("Touchpad"), SPECTRUM("Visualisierung"), DISPLAY("Display"), STICKS("Sticks") }
+    private enum class Tab(val label: String) { TOUCHPAD("Touchpad"), SPECTRUM("Visualisierung"), DISPLAY("Display"), STICKS("Sticks"), SWIPE("3x-Swipe") }
     private var tab = Tab.TOUCHPAD
 
     /** Ein-/Aus-Schalter mit Zeit-Slider in festen Stufen. */
@@ -150,8 +150,9 @@ class ColorDrawer(context: Context) : View(context) {
     private fun stickWheelX(rightSide: Boolean) = cx + (if (rightSide) 1 else -1) * dp(95f)
     private val stickSliderY get() = contentTop + dp(298f)
 
-    /** Schalter ohne Zeit-Slider. */
-    private class Toggle(val title: String, val rowY: () -> Float, val get: () -> Boolean, val set: (Boolean) -> Unit)
+    /** Schalter ohne Zeit-Slider; [state]: aktueller Zustand der geschalteten Einstellung (nur im Tab „3x-Swipe“). */
+    private class Toggle(val title: String, val rowY: () -> Float, val get: () -> Boolean, val set: (Boolean) -> Unit,
+                         val state: (() -> Boolean)? = null)
 
     private val stickToggles = listOf(
         Toggle("Beleuchtung", { stickLightRowY }, { AppState.stickLights }, { AppState.stickLights = it }),
@@ -159,6 +160,28 @@ class ColorDrawer(context: Context) : View(context) {
         Toggle("Höhen und Tiefen trennen", { stickSplitRowY }, { AppState.stickSplit }, { AppState.stickSplit = it }),
         Toggle("Touchpad einbeziehen", { stickPadRowY }, { AppState.stickTouchpad }, { AppState.stickTouchpad = it }),
     )
+
+    // Tab „3x-Swipe“: was der Drei-Finger-Wisch mitschaltet (hoch = an, runter = aus)
+    private fun swipeRowY(i: Int) = contentTop + dp(52f) + i * dp(46f)
+    private val swipeToggles = listOf(
+        Toggle("EQ", { swipeRowY(0) }, { AppState.swipeEq }, { AppState.swipeEq = it }),
+        Toggle("EQ-Bounce", { swipeRowY(1) }, { AppState.swipeEqBounce }, { AppState.swipeEqBounce = it }, { AppState.spectrumBassZoom }),
+        Toggle("Fluid-Animation", { swipeRowY(2) }, { AppState.swipeFluid }, { AppState.swipeFluid = it }, { AppState.stickTouchpad }),
+        Toggle("Fluid-Bounce", { swipeRowY(3) }, { AppState.swipeFluidBounce }, { AppState.swipeFluidBounce = it }, { AppState.fluidBassZoom }),
+        Toggle("Stick-Glow", { swipeRowY(4) }, { AppState.swipeStickGlow }, { AppState.swipeStickGlow = it }, { AppState.stickLights }),
+    )
+    /** Nach einem Wisch die Zustände neu zeigen. */
+    private val swipeListener = { postInvalidate() }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        AppState.addSwipeListener(swipeListener)
+    }
+
+    override fun onDetachedFromWindow() {
+        AppState.removeSwipeListener(swipeListener)
+        super.onDetachedFromWindow()
+    }
 
     // Intensitäts-Slider: Touchpad bzw. Sticks, je nach Tab
     private val activeSliderY get() = if (tab == Tab.STICKS) stickSliderY else sliderY
@@ -201,6 +224,7 @@ class ColorDrawer(context: Context) : View(context) {
             Tab.SPECTRUM -> drawSpectrum(canvas, a)
             Tab.DISPLAY -> drawDisplay(canvas, a)
             Tab.STICKS -> drawSticks(canvas, a)
+            Tab.SWIPE -> drawSwipe(canvas, a)
         }
     }
 
@@ -311,12 +335,13 @@ class ColorDrawer(context: Context) : View(context) {
         }
     }
 
-    /** Sticks: Schalter; ist die Beleuchtung aus, ist alles darunter ausgegraut, beim Folgen die Farbräder. */
+    /** Sticks: Schalter; ist die Beleuchtung aus, ist die Intensität ausgegraut, beim Folgen die Farbräder. */
     private fun drawSticks(canvas: Canvas, a: Float) {
         val on = AppState.stickLights
         val dim = if (on) 1f else 0.35f
-        for ((i, t) in stickToggles.withIndex()) drawToggle(canvas, t.title, t.rowY(), t.get(), a, if (i == 0) 1f else dim)
-        val wheelDim = if (AppState.stickFollowEq) dim * 0.35f else dim
+        // Farben und Trennung gelten auch für die Wellen im Fluid: nur die Intensität hängt an der Beleuchtung
+        for (t in stickToggles) drawToggle(canvas, t.title, t.rowY(), t.get(), a, 1f)
+        val wheelDim = if (AppState.stickFollowEq) 0.35f else 1f
         val split = AppState.stickSplit
         val alpha = (255 * a * wheelDim).toInt()
         val cy = stickWheelCy
@@ -328,6 +353,20 @@ class ColorDrawer(context: Context) : View(context) {
             canvas.drawText(label, if (rightSide) right - dp(27f) else left + dp(27f), cy - (labelPaint.descent() + labelPaint.ascent()) / 2, labelPaint)
         }
         drawIntensity(canvas, a, stickSliderY, dim)
+    }
+
+    /** 3x-Swipe: Hinweis, dann je Punkt der Schalter „mitschalten“ und daneben, ob er gerade an ist. */
+    private fun drawSwipe(canvas: Canvas, a: Float) {
+        drawSectionLabel(canvas, "Hoch = an, runter = aus. Mitschalten:", contentTop + dp(4f), a)
+        for (t in swipeToggles) {
+            drawToggle(canvas, t.title, t.rowY(), t.get(), a, 1f)
+            val state = t.state ?: continue
+            labelPaint.textAlign = Paint.Align.RIGHT
+            labelPaint.alpha = (110 * a).toInt()
+            canvas.drawText(if (state()) "gerade an" else "gerade aus", right - switchW - dp(14f),
+                t.rowY() - (labelPaint.descent() + labelPaint.ascent()) / 2, labelPaint)
+            labelPaint.textAlign = Paint.Align.CENTER
+        }
     }
 
     /** Titel links, Schalter rechts. */
@@ -482,8 +521,11 @@ class ColorDrawer(context: Context) : View(context) {
     /** Farbrad der Sticks unter dem Finger: false = links, true = rechts. */
     private fun stickWheelAt(x: Float, y: Float): Boolean? = if (tab != Tab.STICKS) null else
         listOf(false, true).firstOrNull { hypot(x - stickWheelX(it), y - stickWheelCy) < stickWheelRadius + dp(8f) }
-    private fun stickToggleAt(x: Float, y: Float) = if (tab != Tab.STICKS) null else
-        stickToggles.firstOrNull { abs(y - it.rowY()) < dp(20f) && x > left - dp(8f) && x < right + dp(8f) }
+    private fun stickToggleAt(x: Float, y: Float) = when (tab) {
+        Tab.STICKS -> stickToggles
+        Tab.SWIPE -> swipeToggles
+        else -> emptyList()
+    }.firstOrNull { abs(y - it.rowY()) < dp(20f) && x > left - dp(8f) && x < right + dp(8f) }
     /** Seite des Stick-Farbrads, auf dem die laufende Geste liegt. */
     private var stickSide = false
     private fun onChip(x: Float, y: Float, chipX: Float) = tab == Tab.TOUCHPAD && hypot(x - chipX, y - wheelCy) < chipRadius + dp(16f)
@@ -492,7 +534,7 @@ class ColorDrawer(context: Context) : View(context) {
 
     /** Einstellungen des aktiven Tabs mit ihrer Zeilenposition. */
     private fun timedRows(): List<Pair<TimedSetting, Float>> = when (tab) {
-        Tab.TOUCHPAD, Tab.STICKS -> emptyList()
+        Tab.TOUCHPAD, Tab.STICKS, Tab.SWIPE -> emptyList()
         Tab.SPECTRUM -> listOf(eqSetting to eqRowY)
         Tab.DISPLAY -> listOf(dimSetting to dimRowY, offSetting to offRowY)
     }
@@ -604,7 +646,8 @@ class ColorDrawer(context: Context) : View(context) {
                         tap && onChip(x, y, right) -> pick(Color.WHITE)
                         tap && presetAt(x, y) != null -> pickPreset(presetAt(x, y)!!)
                         tap && toggleAt(x, y) != null -> toggle(toggleAt(x, y)!!)
-                        tap && stickToggleAt(x, y) != null -> toggleStick(stickToggleAt(x, y)!!)
+                        tap && stickToggleAt(x, y) != null -> if (tab == Tab.SWIPE) toggleSwipe(stickToggleAt(x, y)!!)
+                            else toggleStick(stickToggleAt(x, y)!!)
                         tap && tab == Tab.SPECTRUM && abs(y - clockRowY) < dp(20f) -> {
                             AppState.clockInsteadOfEq = !AppState.clockInsteadOfEq
                             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -664,6 +707,12 @@ class ColorDrawer(context: Context) : View(context) {
             (context as? Activity)?.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_AUDIO)
         }
         StickLights.preview()
+        invalidate()
+    }
+
+    private fun toggleSwipe(t: Toggle) {
+        t.set(!t.get())
+        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         invalidate()
     }
 

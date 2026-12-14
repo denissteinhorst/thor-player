@@ -77,6 +77,9 @@ object StickLights {
         else handler?.postDelayed({ if (session != 0) onFft(fft, hz, rms) }, d)
     }
 
+    /** Beleuchtung soll leuchten (Schalter an, Intensität > 0, Schreiben klappt). */
+    private fun ledsOn() = AppState.stickLights && AppState.stickIntensity > 0f && !broken
+
     /** Die LEDs gehören gerade uns (sonst gilt die AYN-Einstellung). */
     private var owned = false
     /** Schreiben ging schief (z.B. keine Rechte): nicht weiter versuchen, nur einmal melden. */
@@ -92,6 +95,8 @@ object StickLights {
     @Volatile var onWave: ((left: Boolean, color: Int, power: Float, bass: Boolean, width: Float, punch: Float) -> Unit)? = null
     /** Bass-Puls mit Stärke 0..1 (für den Zoom der Visualisierung oben), aufgerufen auf dem Stick-Thread. */
     @Volatile var onBass: ((power: Float, punch: Float) -> Unit)? = null
+    /** Dasselbe für den Zoom des Fluids unten. */
+    @Volatile var onFluidBass: ((power: Float, punch: Float) -> Unit)? = null
     /** Leiser Bass-Strom bei jedem FFT (links/rechts, Farbe, Menge 0..1), damit auch schwacher Bass im Fluid zu sehen ist. */
     @Volatile var onFlow: ((left: Boolean, color: Int, amount: Float) -> Unit)? = null
     /** Bass-Balken beim letzten FFT, für den Anstieg im Strom. */
@@ -191,11 +196,13 @@ object StickLights {
         val now = SystemClock.uptimeMillis()
         val dt = if (lastTick == 0L) 0f else ((now - lastTick) / 1000f).coerceAtMost(0.25f)
         lastTick = now
-        val on = AppState.stickLights && AppState.stickIntensity > 0f && !broken
+        val leds = ledsOn()
+        // Die Auswertung läuft, sobald einer sie braucht: LEDs, Fluid-Wellen oder einer der Bass-Zooms
+        val wanted = leds || AppState.stickTouchpad || AppState.spectrumBassZoom || AppState.fluidBassZoom
         val p = player
         // Auch beim Puffern (Titelwechsel) dranbleiben, sonst flackert es zur AYN-Farbe
-        val playing = on && p != null && p.isActive && hasPermission()
-        val preview = on && now - previewAt < PREVIEW_MS
+        val playing = wanted && p != null && p.isActive && hasPermission()
+        val preview = leds && now - previewAt < PREVIEW_MS
         if (playing) attach(p!!.audioSessionId) else detach()
         updateBeats(playing)
         if (playing && now - syncCheckedAt > 1000) {
@@ -210,6 +217,13 @@ object StickLights {
                 Log.i(TAG, "sticks: released")
             }
             return IDLE_MS
+        }
+        // Musik läuft weiter, aber die Beleuchtung ist aus: LEDs zurückgeben
+        if (!leds && owned) {
+            restore()
+            pending.clear()
+            owned = false
+            Log.i(TAG, "sticks: released (lights off)")
         }
         bassLevel = max(0f, bassLevel - FALL_PER_S * dt)
         trebleLevel = max(0f, trebleLevel - FALL_PER_S * dt)
@@ -237,6 +251,10 @@ object StickLights {
                     SpectrumPreset.colorAt(presetIndex, colors, 1f - g.edgeFx, g.padFy + g.areaFy * barRight)
             }
         }
+        shownColor[0] = lc
+        shownColor[1] = rc
+        // Beleuchtung aus: nur die Farben für die Wellen im Fluid weiterführen
+        if (!ledsOn()) return
         // Intensität: Normal = Pegel wie gemessen, ganz rechts deutlich kräftiger (sättigt früher)
         val gain = 0.35f + 1.3f * AppState.stickIntensity
         if (!owned) {
@@ -244,8 +262,6 @@ object StickLights {
             owned = write(LEFT + "enable", "1") and write(RIGHT + "enable", "1")
             Log.i(TAG, "sticks: taking over")
         }
-        shownColor[0] = lc
-        shownColor[1] = rc
         // Die LEDs reagieren schneller als das Display: Werte erst nach [LED_DELAY_MS] schreiben
         pending.addLast(Frame(now, ledValue(lc, lv * gain), ledValue(rc, rv * gain)))
         flush(now)
@@ -409,7 +425,7 @@ object StickLights {
         lastTreble = treble
         bassGlowTarget = bass * GLOW
         trebleGlowTarget = treble * GLOW
-        if (owned && AppState.stickTouchpad) {
+        if (AppState.stickTouchpad) {
             onLevels?.invoke(treble)
             // Wie der EQ unten links: etwas mit der Höhe der Bass-Balken, deutlich mehr, wenn sie gerade steigen.
             // Nicht im selben Takt wie ein Puls (der schießt ohnehin)
@@ -449,13 +465,13 @@ object StickLights {
         // Sonst blitzt die LED bei jeder Pegelzunahme, ohne dass auf dem Display etwas passiert.
         if (hitBass) {
             bassLevel = max(bassLevel, bass)
-            onBass?.invoke(bass, punch)
+            if (AppState.spectrumBassZoom) onBass?.invoke(bass, punch)
+            if (AppState.fluidBassZoom) onFluidBass?.invoke(bass, punch)
         }
         if (hitTreble) trebleLevel = max(trebleLevel, treble)
-        if (!owned) return
         render(now, 0f)
         // Genau dann schreiben, wenn dieser Ausschlag an der Reihe ist (nicht erst beim nächsten Takt)
-        handler?.postDelayed(flushLater, LED_DELAY_MS)
+        if (owned) handler?.postDelayed(flushLater, LED_DELAY_MS)
         if (!AppState.stickTouchpad || !(hitLeft || hitRight)) return
         val wave = onWave ?: return
         // Breite des Strahls: wie heftig die 2 Balken neben den Randbalken mit ausschlagen

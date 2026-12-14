@@ -127,6 +127,13 @@ class FluidView(context: Context) : GLSurfaceView(context) {
     @Volatile private var kickAt = 0L
     @Volatile private var kickAmp = 0f
 
+    /** Bass-Puls von [StickLights] (beliebiger Thread): Bild zoomt kurz heran wie das Spektrum oben, Wucht bis doppelt so weit. */
+    fun bassKick(power: Float, punch: Float) {
+        kickAmp = (0.5f + 0.5f * sqrt(power.coerceIn(0f, 1f))) * (1f + punch.coerceIn(0f, 1f))
+        kickAt = System.nanoTime()
+        if (renderMode != RENDERMODE_CONTINUOUSLY) renderMode = RENDERMODE_CONTINUOUSLY
+    }
+
     /** Zoomfaktor-Zuschlag jetzt: schnell rein ([KICK_ATTACK_MS]), weich zurück (Zeitkonstante [KICK_DECAY_MS]). */
     private fun kickZoom(now: Long): Float {
         if (kickAt == 0L) return 0f
@@ -162,11 +169,6 @@ class FluidView(context: Context) : GLSurfaceView(context) {
         if (bass) {
             // Aufleuchten nur bei Wucht (großer Sprung), quadratisch: normale Schläge leuchten praktisch nicht
             thump = max(thump, p * k * k)
-            // Bild zoomt kurz heran wie das Spektrum oben; Wucht bis doppelt so weit
-            if (AppState.spectrumBassZoom) {
-                kickAmp = (0.5f + 0.5f * sqrt(p)) * (1f + k)
-                kickAt = System.nanoTime()
-            }
             // Farbklecks ist größer als ein Tupfer: Menge je Fläche zurücknehmen, damit es nicht dauerhaft überstrahlt
             val ad = a / (BASS_DYE * BASS_DYE)
             push(Impulse(x0 + side * r * BASS_INSET, y, r, side * speed, 0f,

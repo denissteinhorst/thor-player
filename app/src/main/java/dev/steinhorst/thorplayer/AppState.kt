@@ -198,6 +198,43 @@ object AppState {
         get() = audioPrefs?.getBoolean("spectrum_bass_zoom", true) ?: true
         set(value) { audioPrefs?.edit()?.putBoolean("spectrum_bass_zoom", value)?.apply() }
 
+    /** Fluid unten zoomt bei jedem Bass-Puls kurz heran. */
+    var fluidBassZoom: Boolean
+        get() = audioPrefs?.getBoolean("fluid_bass_zoom", true) ?: true
+        set(value) { audioPrefs?.edit()?.putBoolean("fluid_bass_zoom", value)?.apply() }
+
+    // --- Drei-Finger-Wisch auf dem Touchpad: hoch schaltet die gewählten Punkte ein, runter aus ---
+
+    var swipeEq: Boolean
+        get() = audioPrefs?.getBoolean("swipe_eq", true) ?: true
+        set(value) { audioPrefs?.edit()?.putBoolean("swipe_eq", value)?.apply() }
+    var swipeEqBounce: Boolean
+        get() = audioPrefs?.getBoolean("swipe_eq_bounce", false) ?: false
+        set(value) { audioPrefs?.edit()?.putBoolean("swipe_eq_bounce", value)?.apply() }
+    var swipeFluid: Boolean
+        get() = audioPrefs?.getBoolean("swipe_fluid", false) ?: false
+        set(value) { audioPrefs?.edit()?.putBoolean("swipe_fluid", value)?.apply() }
+    var swipeFluidBounce: Boolean
+        get() = audioPrefs?.getBoolean("swipe_fluid_bounce", false) ?: false
+        set(value) { audioPrefs?.edit()?.putBoolean("swipe_fluid_bounce", value)?.apply() }
+    var swipeStickGlow: Boolean
+        get() = audioPrefs?.getBoolean("swipe_stick_glow", false) ?: false
+        set(value) { audioPrefs?.edit()?.putBoolean("swipe_stick_glow", value)?.apply() }
+
+    /** Drei-Finger-Wisch: die gewählten Einstellungen ein- bzw. ausschalten (die Visualisierung oben macht der Wisch selbst). */
+    fun applySwipe(on: Boolean) {
+        if (swipeEqBounce) spectrumBassZoom = on
+        if (swipeFluid) stickTouchpad = on
+        if (swipeFluidBounce) fluidBassZoom = on
+        if (swipeStickGlow) stickLights = on
+        Log.i(TAG, "swipe: ${if (on) "on" else "off"} eq=$swipeEq eqBounce=$swipeEqBounce " +
+            "fluid=$swipeFluid fluidBounce=$swipeFluidBounce sticks=$swipeStickGlow")
+        swipeListeners.toList().forEach { it() }
+    }
+    private val swipeListeners = mutableListOf<() -> Unit>()
+    fun addSwipeListener(l: () -> Unit) { swipeListeners += l }
+    fun removeSwipeListener(l: () -> Unit) { swipeListeners -= l }
+
     var dimEnabled: Boolean
         get() = audioPrefs?.getBoolean("dim_enabled", true) ?: true
         set(value) { audioPrefs?.edit()?.putBoolean("dim_enabled", value)?.apply(); Idle.settingsChanged() }

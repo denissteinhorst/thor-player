@@ -66,6 +66,7 @@ class BottomActivity : Activity() {
         StickLights.onWave = { left, color, power, bass, width, punch -> fluid.wave(left, stickY(left), color, power, bass, width, punch) }
         StickLights.onLevels = { treble -> fluid.levels(treble) }
         StickLights.onFlow = { left, color, amount -> fluid.flow(left, stickY(left), color, amount) }
+        StickLights.onFluidBass = { power, punch -> fluid.bassKick(power, punch) }
         idleShade = IdleShade(this, root)
         displayManager.registerDisplayListener(displayLogListener, null)
         goFullscreen()
@@ -90,6 +91,7 @@ class BottomActivity : Activity() {
         StickLights.onWave = null
         StickLights.onLevels = null
         StickLights.onFlow = null
+        StickLights.onFluidBass = null
         Log.i(TAG, "bottom: onDestroy")
         super.onDestroy()
     }
