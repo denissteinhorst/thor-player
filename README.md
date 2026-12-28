@@ -135,10 +135,14 @@ Requires JDK 17 and the Android SDK (platform 34). `minSdk` is 33 (Android 13).
 
 ## About this project
 
-I built this app quickly and with AI assistance (Anthropic's Claude Code and OpenAI's Codex). I use it myself on my AYN Thor and fix bugs as
-I find them. It is not developed as actively as [Back Button Hero](https://github.com/denissteinhorst/thor-back-button-hero). It is a
-hobby project and may contain bugs; see [Troubleshooting & support](#troubleshooting--support)
-for how to report one.
+This app was built with AI assistance, using Anthropic's Claude Code (Sonnet 5.5, Sonnet 5.6 and Opus 5.5) and OpenAI's Codex (GPT-5.6 Sol)
+as the coding tools. The app icon was
+likewise created with AI assistance. As a full-stack software engineer with several years of
+professional experience, I put it together quickly, tested it on my own AYN Thor and use it myself,
+and I fix bugs as I find them. It is not developed as actively as
+[Back Button Hero](https://github.com/denissteinhorst/thor-back-button-hero). It is a hobby project and may
+contain bugs; see [Troubleshooting & support](#troubleshooting--support) for how to report one and what
+support to expect.
 
 ## Third-party licenses
 
