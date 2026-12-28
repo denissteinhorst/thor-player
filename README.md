@@ -38,7 +38,7 @@
 
 ## Is it safe?
 
-- **Open source.** Every line is in this repository, and releases are built by GitHub Actions from this code.
+- **Open source.** Every line is in this repository, and each release is built from the source of its tag.
 - **No tracking.** No analytics, no telemetry, no accounts.
 - **Network.** Radio streams from their providers, and GitHub for update checks and downloads.
 - **Microphone permission, no recording.** Android requires it for the system visualizer. The app analyzes its own playback only.
