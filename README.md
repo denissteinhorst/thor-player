@@ -1,17 +1,32 @@
+<a id="readme-top"></a>
+
+<!-- SHIELDS -->
 <div align="center">
 
-[![Latest release](https://img.shields.io/github/v/release/denissteinhorst/thor-player)][releases]
-[![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
-![Android 13 or later](https://img.shields.io/badge/Android-13%2B-green)
+[![Latest release][release-shield]][release-url]
+[![License][license-shield]][license-url]
+
+![Platform][platform-shield]
+![Min SDK][minsdk-shield]
+![Runtime dependencies][deps-shield]
+
+<br />
+
+<img src="docs/assets/launcher-icon.png" alt="Thor Player app icon" width="160" />
 
 </div>
 
 # Thor Player
 
+> [!NOTE]
 > **A music player for the two screens of the [AYN Thor](https://www.ayntec.com/products/ayn-thor).**
-> Listen to internet radio or play music from a folder on your handheld. Browse on one screen and use the other as a touchpad, or let both screens light up with the music.
+> Listen to internet radio or play music from a folder. Browse on one screen and use the other as a
+> touchpad, or let both screens light up with the music.
+> <ins>No rooting needed. Free and open source.</ins>
 >
-> [Download the APK][apk] · [Release notes][releases]
+> I don't earn anything from this app. If it helps you, a [star on GitHub](https://github.com/denissteinhorst/thor-player) would mean a lot.
+>
+> [Download the latest release][release-url] · [Download the APK][apk]
 
 ## What you can do
 
@@ -21,33 +36,61 @@
 - Swipe up with three fingers on the touchpad to turn **Party mode** on and down to turn it off. **Quiet mode** puts a clock on the top screen and lets you dim it after a delay.
 - Move one finger in a circle on the touchpad to change volume. Pull its handle up a little for quick actions or all the way up for settings.
 
-## Install on your Thor
+## Is it safe?
 
-1. [Download `thor-player.apk`][apk] on your Thor and open it.
-2. If Android asks, allow your browser or file manager to install apps from that source. Return to the APK and confirm the installation.
-3. Open **Thor Player**. Tap the folder icon to choose local music, or pick a radio station.
+- **Open source.** Every line is in this repository, and releases are built by GitHub Actions from this code.
+- **No tracking.** No analytics, no telemetry, no accounts.
+- **Network.** Radio streams from their providers, and GitHub for update checks and downloads.
+- **Microphone permission, no recording.** Android requires it for the system visualizer. The app analyzes its own playback only.
+- **Your files stay on your device.** Music folders are chosen with Android's folder picker.
+- **Easy to undo.** Uninstall the app and everything is gone.
 
-The app's interface is in German.
+Details: [Permissions & privacy](#permissions--privacy) · [Verify your download](#verify-your-download)
 
-### Updates
+## Compatibility
+
+Made for the AYN Thor with Android 13 or later. The stick lights depend on the Thor's firmware allowing apps to control the LEDs; without it everything else still works. Station streams are run by their broadcasters and can change or disappear. The app's interface is in German.
+
+## Installing
+
+This isn't on the Play Store. Grab the latest APK from [Releases](../../releases),
+[verify it](#verify-your-download), install it, then:
+
+1. If Android asks, allow your browser or file manager to install apps from that source.
+2. Open **Thor Player**. Tap the folder icon to choose local music, or pick a radio station.
+3. Allow notifications if you want update alerts.
 
 Thor Player asks GitHub for a new release when it starts and shows a notification if there is one. You can also open **Einstellungen** → **Hilfe und Updates** → **Nach Updates suchen**. There the app downloads the new APK, checks it against the checksum GitHub publishes and hands it to Android, which asks you to confirm the installation. Nothing installs on its own. Installing a newer release by hand works too. Android keeps your settings and favorites because every official release is signed with the same key.
 
 ### Verify your download
 
+Every release is signed with the same key, and GitHub shows a SHA-256 checksum next to each file.
+
 | | |
 |---|---|
 | **Signing certificate SHA-256** | `5024e58a7704ba8477f7122561235c699e9329d6b1b53af5dfec7307457ca6ee` |
-| **APK checksum** | `thor-player.apk.sha256` in each [release][releases] |
+| **APK checksum** | shown next to the file in each [release](../../releases), and in `thor-player.apk.sha256` |
+
+Check the file before installing:
 
 ```sh
 shasum -a 256 thor-player.apk
+```
+
+To check the signing key (`apksigner` is part of the Android SDK build tools):
+
+```sh
 apksigner verify --print-certs thor-player.apk
 ```
 
-## Permissions and privacy
+The certificate digest it prints must match the one above. An update signed with
+a different key will not install over the existing app. If Android refuses an
+update, don't force it. Open an issue instead.
 
-No tracking, no analytics, no accounts.
+## Permissions & privacy
+
+<details>
+<summary>Which permissions does the app use, and why?</summary>
 
 | Permission | Used for |
 |---|---|
@@ -56,23 +99,78 @@ No tracking, no analytics, no accounts.
 | Notifications | The hint that a new version is available. You can decline it. |
 | Install apps | Handing a downloaded update to Android's installer. Android asks you once to allow it. |
 
-Music folders are chosen with Android's folder picker, so the app needs no storage permission and your files stay on your device.
+</details>
 
-## Compatibility
+<details>
+<summary>What network connections does the app make?</summary>
 
-Made for the AYN Thor with Android 13 or later. The stick lights depend on the Thor's firmware allowing apps to control the LEDs; without it everything else still works. Station streams are run by their broadcasters and can change or disappear.
+Radio stations connect you directly to their provider; some streams are unencrypted HTTP. For updates the app asks the GitHub Releases API and, if you choose to update, downloads the APK and checks it against the published checksum. The receiving server sees the usual connection data such as your IP address. The app has no analytics or telemetry.
 
-## Bugs and support
+</details>
 
-Thor Player is a hobby project. It is not developed as actively as [Back Button Hero](https://github.com/denissteinhorst/thor-back-button-hero), but I use it myself and fix things. If something breaks, please open a [GitHub issue](https://github.com/denissteinhorst/thor-player/issues) with your Thor model, firmware and app version and the steps to reproduce it. And if you like the app, a star is welcome.
+**Removing it completely:** uninstall the app. Its settings and favorites go with it.
 
-## Build from source
+## Troubleshooting & support
 
-Use JDK 17 and Android SDK Platform 34. From the repository root, run `./gradlew assembleDebug`. The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. See [Build and release](docs/BUILD-AND-RELEASE.md) for signing and release preparation.
+- **"App not installed"** over a self-built or earlier test version: uninstall it first. This deletes its favorites and settings.
+- **No update notification:** check the notification permission. You can always check under **Einstellungen** → **Hilfe und Updates**.
+- **A station stays silent:** streams are run by the broadcasters and can change. Try another stream of the station.
+
+For bugs or ideas, open a [GitHub Issue](https://github.com/denissteinhorst/thor-player/issues).
+Include your Thor model, firmware version, app version and the steps to reproduce the problem.
+There is no guaranteed response time.
+
+## Building from source
+
+```sh
+./gradlew assembleDebug
+```
+
+Requires JDK 17 and the Android SDK (platform 34). `minSdk` is 33 (Android 13).
+
+## Project documentation
+
+- [Build and release guide](docs/BUILD-AND-RELEASE.md)
+- [Release notes](docs/release-notes)
+
+## About this project
+
+I built this app quickly and with AI assistance (Anthropic's Claude Code and OpenAI's Codex). I use it myself on my AYN Thor and fix bugs as
+I find them. It is not developed as actively as [Back Button Hero](https://github.com/denissteinhorst/thor-back-button-hero). It is a
+hobby project and may contain bugs; see [Troubleshooting & support](#troubleshooting--support)
+for how to report one.
+
+## Third-party licenses
+
+The release APK contains Kotlin's standard library and JetBrains' annotations (Apache-2.0). A few
+source files are additionally available under 0BSD. Details: [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
 
 ## License
 
-Copyright © 2026 Denis Steinhorst and Thor Player contributors. Thor Player is free software under the [GNU General Public License, version 3 or later](LICENSE), with [additional terms under Section 7](ADDITIONAL_TERMS). See [other license notices](THIRD_PARTY_NOTICES) for the existing 0BSD files and bundled libraries.
+Thor Player is free software. It is licensed under the [GNU General Public License v3.0 or later](LICENSE)
+(GPL-3.0-or-later): you may use, study, share and change it, and every copy or modified version
+you pass on must stay under the same license and come with its source code.
 
+[ADDITIONAL_TERMS](ADDITIONAL_TERMS) adds terms under section 7 of the GPL. If you
+distribute the app or a modified version:
+
+- Keep the attribution **"Based on Thor Player by Denis Steinhorst"** with a link to this repository wherever your version shows its license information, and keep all copyright notices.
+- Mark modified versions as different from the original; never present them as the original or as
+  an official release.
+- Use your own name, logo and app icon (see [Trademark](#trademark)), and your own Android
+  application ID.
+
+## Trademark
+
+The name "Thor Player", the logo and the app icon identify the original project and are not covered
+by the open source license. Forks and modified versions must use a different name, logo and app icon.
+
+<!-- SHIELD DEFINITIONS -->
+[release-shield]: https://img.shields.io/github/v/release/denissteinhorst/thor-player?style=for-the-badge
+[release-url]: https://github.com/denissteinhorst/thor-player/releases/latest
 [apk]: https://github.com/denissteinhorst/thor-player/releases/latest/download/thor-player.apk
-[releases]: https://github.com/denissteinhorst/thor-player/releases/latest
+[license-shield]: https://img.shields.io/github/license/denissteinhorst/thor-player?style=for-the-badge
+[license-url]: https://github.com/denissteinhorst/thor-player/blob/main/LICENSE
+[platform-shield]: https://img.shields.io/badge/platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white
+[minsdk-shield]: https://img.shields.io/badge/min%20SDK-33%20(Android%2013)-3DDC84?style=for-the-badge
+[deps-shield]: https://img.shields.io/badge/runtime%20dependencies-none-success?style=for-the-badge
