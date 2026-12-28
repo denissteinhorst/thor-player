@@ -29,8 +29,9 @@ With no signing variables set, Gradle produces an unsigned release build. A sign
 ## Draft and publish
 
 1. Bump `versionName` as `major.minor.patch` and increase `versionCode` in `app/build.gradle.kts`.
-2. Commit the source for that exact build and push its `v<versionName>` tag. The workflow verifies the tag, builds and signs the app, and creates a draft GitHub Release.
-3. Review the draft, its source tag and the certificate for `thor-player.apk`. Publish it when ready.
-4. Check the [latest download](https://github.com/denissteinhorst/thor-player/releases/latest/download/thor-player.apk) and update an older signed APK from **Hilfe und Updates**. That flow uses the public GitHub Releases API and needs a published, stable release with the APK under its fixed asset name.
+2. Write `docs/release-notes/v<versionName>.md`; the workflow uses it as the release text.
+3. Commit the source for that exact build and push its `v<versionName>` tag. The workflow verifies the tag, builds and signs the app, and creates a draft GitHub Release.
+4. Review the draft, its source tag and the certificate for `thor-player.apk`. Publish it when ready.
+5. Check the [latest download](https://github.com/denissteinhorst/thor-player/releases/latest/download/thor-player.apk) and update an older signed APK from **Hilfe und Updates**. That flow uses the public GitHub Releases API and needs a published, stable release with the APK under its fixed asset name.
 
 The tag must point to the source used to build the APK. If the private development history includes assets absent from the distributable app, publish from the reviewed source snapshot and keep the development history private.

@@ -1,0 +1,27 @@
+name: Bug report
+description: Something does not work as expected.
+labels: ["bug"]
+body:
+  - type: input
+    attributes:
+      label: App version
+      description: Settings → "Hilfe und Updates".
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Device and Android/firmware version
+      placeholder: "AYN Thor, Android 13, firmware ..."
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Steps to reproduce
+      description: Include the station or file type, and which screen you used.
+    validations:
+      required: true

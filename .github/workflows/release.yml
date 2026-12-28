@@ -23,6 +23,7 @@ jobs:
           version="$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)"$/\1/p' app/build.gradle.kts)"
           [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           test "$GITHUB_REF_NAME" = "v$version"
+          test -f "docs/release-notes/$GITHUB_REF_NAME.md"
           for notice in LICENSE ADDITIONAL_TERMS THIRD_PARTY_NOTICES; do
             cmp "$notice" "app/src/main/assets/$notice"
           done
@@ -54,4 +55,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" thor-player.apk thor-player.apk.sha256 \
-            --verify-tag --draft --generate-notes --title "Thor Player ${GITHUB_REF_NAME#v}"
+            --verify-tag --draft --notes-file "docs/release-notes/$GITHUB_REF_NAME.md" --title "Thor Player ${GITHUB_REF_NAME#v}"

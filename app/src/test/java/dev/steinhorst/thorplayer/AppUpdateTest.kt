@@ -35,6 +35,14 @@ class AppUpdateTest {
         assertFalse(AppUpdate.parse(release(bytes = 101L * 1024 * 1024)).installable)
     }
 
+    @Test
+    fun rateLimitWaitIsRoundedUpAndBounded() {
+        assertEquals(2L, AppUpdate.retryMinutes("61", null, 0))
+        assertEquals(1L, AppUpdate.retryMinutes(null, "90", 100))
+        assertEquals(60L, AppUpdate.retryMinutes("999999", null, 0))
+        assertEquals(null, AppUpdate.retryMinutes(null, null, 0))
+    }
+
     @Test(expected = IllegalStateException::class)
     fun ignoresDraftEvenWhenTagLooksStable() {
         val draft = JSONObject(release()).put("draft", true)

@@ -9,7 +9,6 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTimestamp
 import android.media.MediaRecorder
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -60,8 +59,7 @@ object DebugTrace {
         }
         receiver = r
         val filter = IntentFilter("dev.steinhorst.thorplayer.TRACE")
-        if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(r, filter, Context.RECEIVER_EXPORTED)
-        else context.registerReceiver(r, filter)
+        context.registerReceiver(r, filter, Context.RECEIVER_EXPORTED)
     }
 
     fun unregister(context: Context) {

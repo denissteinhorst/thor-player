@@ -221,6 +221,13 @@ class TopActivity : Activity(), TouchpadTarget {
         AppState.addGridListener(gridListener)
         goFullscreen()
         displayManager.registerDisplayListener(displayListener, null)
+        if (savedInstanceState == null) {
+            // Wie bei Back Button Hero: beim Start still nach Updates sehen und per Benachrichtigung melden
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
+            }
+            AppUpdate.checkInBackground(this)
+        }
     }
 
     override fun onResume() {
@@ -772,6 +779,7 @@ class TopActivity : Activity(), TouchpadTarget {
 }
 
 private const val REQUEST_SPECTRUM = 43
+private const val REQUEST_NOTIFICATIONS = 44
 /** So lange bleiben die Icons über Uhr/EQ nach einem Tipp sichtbar. */
 private const val OVERLAY_ICONS_MS = 5000L
 /** So lange drücken, bis das Schnellmenü der Visualisierung aufgeht. */

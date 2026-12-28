@@ -377,6 +377,7 @@ class ColorDrawer(context: Context) : View(context) {
                 Info("Version", versionName),
                 Button("Nach Updates suchen", TEXT) { (context as? Activity)?.let(AppUpdate::check) },
                 Link(null, "Lizenz und Quellcode", "") { licensePage },
+                Button("Fehler melden", TEXT) { (context as? Activity)?.let { AppUpdate.open(it, "${AppUpdate.REPOSITORY}/issues") } },
             ),
             Gap(dp(10f)),
             group(Button(if (resetArmed) "Wirklich zurücksetzen?" else "Auf Standard zurücksetzen", DANGER) {
@@ -392,7 +393,7 @@ class ColorDrawer(context: Context) : View(context) {
     private val licensePage: Page = Page("Lizenz und Quellcode") {
         listOf(
             Gap(dp(4f)),
-            Footer("Copyright © 2026 Denis Steinhorst und Mitwirkende. Thor Player steht unter der GNU General Public License Version 3 oder später und wird ohne Gewährleistung bereitgestellt."),
+            Footer("Copyright © 2026 Denis Steinhorst und Mitwirkende. Thor Player ist freie Software unter der GNU General Public License Version 3 oder später und wird ohne Gewährleistung bereitgestellt. Geänderte Versionen müssen das Original nennen und einen eigenen Namen verwenden."),
             Footer("Based on Thor Player by Denis Steinhorst"),
             group(
                 Button("GNU GPL v3 lesen", TEXT) { showLicense("GNU GPL v3", "LICENSE") },

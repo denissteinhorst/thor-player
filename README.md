@@ -27,9 +27,44 @@
 2. If Android asks, allow your browser or file manager to install apps from that source. Return to the APK and confirm the installation.
 3. Open **Thor Player**. Tap the folder icon to choose local music, or pick a radio station.
 
-Thor Player is designed for the AYN Thor and requires Android 13 or later. Android asks for microphone permission when you enable audio-reactive effects because the system visualizer requires it. Radio streams connect directly to their providers. Local files stay on your device.
+The app's interface is in German.
 
-For updates, open **Einstellungen** → **Hilfe und Updates** → **Nach Updates suchen**. You can also install new releases from GitHub over the previous official APK. Android keeps your settings and favorites when the signing certificate matches.
+### Updates
+
+Thor Player asks GitHub for a new release when it starts and shows a notification if there is one. You can also open **Einstellungen** → **Hilfe und Updates** → **Nach Updates suchen**. There the app downloads the new APK, checks it against the checksum GitHub publishes and hands it to Android, which asks you to confirm the installation. Nothing installs on its own. Installing a newer release by hand works too. Android keeps your settings and favorites because every official release is signed with the same key.
+
+### Verify your download
+
+| | |
+|---|---|
+| **Signing certificate SHA-256** | `5024e58a7704ba8477f7122561235c699e9329d6b1b53af5dfec7307457ca6ee` |
+| **APK checksum** | `thor-player.apk.sha256` in each [release][releases] |
+
+```sh
+shasum -a 256 thor-player.apk
+apksigner verify --print-certs thor-player.apk
+```
+
+## Permissions and privacy
+
+No tracking, no analytics, no accounts.
+
+| Permission | Used for |
+|---|---|
+| Internet | Radio streams and the GitHub update check and download. Stations connect you directly to their provider, and some streams are unencrypted HTTP. |
+| Microphone | Android requires it for the system visualizer. The app analyzes its own playback for the visual effects and stick lights and does not record the microphone. |
+| Notifications | The hint that a new version is available. You can decline it. |
+| Install apps | Handing a downloaded update to Android's installer. Android asks you once to allow it. |
+
+Music folders are chosen with Android's folder picker, so the app needs no storage permission and your files stay on your device.
+
+## Compatibility
+
+Made for the AYN Thor with Android 13 or later. The stick lights depend on the Thor's firmware allowing apps to control the LEDs; without it everything else still works. Station streams are run by their broadcasters and can change or disappear.
+
+## Bugs and support
+
+Thor Player is a hobby project. It is not developed as actively as [Back Button Hero](https://github.com/denissteinhorst/thor-back-button-hero), but I use it myself and fix things. If something breaks, please open a [GitHub issue](https://github.com/denissteinhorst/thor-player/issues) with your Thor model, firmware and app version and the steps to reproduce it. And if you like the app, a star is welcome.
 
 ## Build from source
 

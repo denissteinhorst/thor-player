@@ -1,7 +1,7 @@
 #!/bin/sh
 # Baut die App, installiert sie per ADB und startet sie neu.
 set -e
-# Mac: Homebrew-JDK verwenden, falls vorhanden (unter Linux kommt der JDK-Pfad aus ~/.gradle/gradle.properties)
+# Mac: Homebrew-JDK verwenden, falls vorhanden (sonst gilt JAVA_HOME bzw. die Gradle-Einstellung des Rechners)
 MAC_JDK=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
 [ -d "$MAC_JDK" ] && export JAVA_HOME="$MAC_JDK"
 # adb aus dem Android-SDK nehmen, falls es nicht im PATH liegt
