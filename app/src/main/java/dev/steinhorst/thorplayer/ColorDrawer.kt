@@ -4,6 +4,7 @@ import android.Manifest
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Canvas
@@ -374,8 +375,9 @@ class ColorDrawer(context: Context) : View(context) {
             group(
                 Link(null, "Gesten", "") { gesturesPage },
                 Info("Version", versionName),
+                Button("Nach Updates suchen", TEXT) { (context as? Activity)?.let(AppUpdate::check) },
+                Link(null, "Lizenz und Quellcode", "") { licensePage },
             ),
-            Footer("Updates, Lizenz und Copyright kommen mit dem ersten Release."),
             Gap(dp(10f)),
             group(Button(if (resetArmed) "Wirklich zurücksetzen?" else "Auf Standard zurücksetzen", DANGER) {
                 if (resetArmed) {
@@ -385,6 +387,27 @@ class ColorDrawer(context: Context) : View(context) {
             }),
             Footer("Setzt alle Einstellungen auf Werkseinstellungen. Favoriten und Lautstärke bleiben."),
         )
+    }
+
+    private val licensePage: Page = Page("Lizenz und Quellcode") {
+        listOf(
+            Gap(dp(4f)),
+            Footer("Copyright © 2026 Denis Steinhorst und Mitwirkende. Thor Player steht unter der GNU General Public License Version 3 oder später und wird ohne Gewährleistung bereitgestellt."),
+            Footer("Based on Thor Player by Denis Steinhorst"),
+            group(
+                Button("GNU GPL v3 lesen", TEXT) { showLicense("GNU GPL v3", "LICENSE") },
+                Button("Zusätzliche Bedingungen", TEXT) { showLicense("Zusätzliche Bedingungen", "ADDITIONAL_TERMS") },
+                Button("Weitere Lizenzhinweise", TEXT) { showLicense("Weitere Lizenzhinweise", "THIRD_PARTY_NOTICES") },
+                Button("Apache-Lizenz lesen", TEXT) { showLicense("Apache License 2.0", "APACHE-2.0.txt") },
+                Button("Quellcode auf GitHub", TEXT) { (context as? Activity)?.let { AppUpdate.open(it, AppUpdate.REPOSITORY) } },
+            ),
+        )
+    }
+
+    private fun showLicense(title: String, asset: String) {
+        val text = context.assets.open(asset).bufferedReader().use { it.readText() }
+        AlertDialog.Builder(context).setTitle(title).setMessage(text)
+            .setPositiveButton("Schließen", null).show()
     }
 
     private val gesturesPage: Page = Page("Gesten") {

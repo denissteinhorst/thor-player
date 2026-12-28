@@ -1,12 +1,10 @@
 package dev.steinhorst.thorplayer
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Rect
 import android.graphics.RectF
 import android.os.SystemClock
 import kotlin.math.cos
@@ -39,11 +37,6 @@ class TileRenderer(context: Context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
     private val path = Path()
-    private val logos = Logos(context)
-    private val logoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val logoSrc = Rect()
-    private val scrimPaint = Paint()
-
     /**
      * Kachel der Größe [w]×[h], zentriert um (0, 0).
      * [playState] nur setzen, wenn diese Kachel gerade abgespielt wird.
@@ -62,23 +55,9 @@ class TileRenderer(context: Context) {
         canvas.drawRoundRect(rect, radius, radius, boxPaint)
 
         val maxText = w * 0.86f
-        val logo = logos.forVariant(variant)
-        if (logo != null) {
-            drawLogo(canvas, logo, w, h, radius, a, saturation)
-            // Variantenname auf dezentem Verlauf, damit er über jedem Logo lesbar bleibt
-            scrimPaint.shader = android.graphics.LinearGradient(
-                0f, h * 0.18f, 0f, h / 2, Color.TRANSPARENT, Color.argb(170, 0, 0, 0), android.graphics.Shader.TileMode.CLAMP,
-            )
-            scrimPaint.alpha = a
-            canvas.save()
-            canvas.clipPath(roundPath(w, h, radius))
-            canvas.drawRect(-w / 2, h * 0.18f, w / 2, h / 2, scrimPaint)
-            canvas.restore()
-        } else {
-            fitText(namePaint, variant.station, maxText, h * 0.16f)
-            namePaint.alpha = a
-            canvas.drawText(variant.station, 0f, -h * 0.22f, namePaint)
-        }
+        fitText(namePaint, variant.station, maxText, h * 0.16f)
+        namePaint.alpha = a
+        canvas.drawText(variant.station, 0f, -h * 0.22f, namePaint)
         fitText(variantPaint, variant.name, maxText, h * 0.11f)
         variantPaint.alpha = (alpha * 220).roundToInt()
         canvas.drawText(variant.name, 0f, h * 0.40f, variantPaint)
@@ -96,41 +75,6 @@ class TileRenderer(context: Context) {
             rect.set(-r, cy - r, r, cy + r)
             canvas.drawArc(rect, -90f, 360f * hold, true, paint)
         }
-    }
-
-    /**
-     * Logo füllt die Kachel (Seitenverhältnis bleibt erhalten); freie Ränder bekommen
-     * die Hintergrundfarbe des Logos.
-     */
-    private fun drawLogo(canvas: Canvas, logo: Bitmap, w: Float, h: Float, radius: Float, a: Int, saturation: Float) {
-        paint.style = Paint.Style.FILL
-        paint.color = desaturate(logos.backgroundOf(logo), saturation)
-        paint.alpha = a
-        rect.set(-w / 2, -h / 2, w / 2, h / 2)
-        canvas.drawRoundRect(rect, radius, radius, paint)
-
-        val scale = minOf(w / logo.width, h / logo.height)
-        val lw = logo.width * scale
-        val lh = logo.height * scale
-        logoSrc.set(0, 0, logo.width, logo.height)
-        rect.set(-lw / 2, -lh / 2, lw / 2, lh / 2)
-        logoPaint.alpha = a
-        logoPaint.colorFilter = if (saturation < 1f) {
-            android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(saturation) })
-        } else null
-        canvas.save()
-        canvas.clipPath(roundPath(w, h, radius))
-        canvas.drawBitmap(logo, logoSrc, rect, logoPaint)
-        canvas.restore()
-    }
-
-    private val clipPath = Path()
-
-    /** Abgerundete Kachelform zum Beschneiden. */
-    private fun roundPath(w: Float, h: Float, radius: Float): Path {
-        clipPath.reset()
-        clipPath.addRoundRect(-w / 2, -h / 2, w / 2, h / 2, radius, radius, Path.Direction.CW)
-        return clipPath
     }
 
     /** Play-Button: Dreieck beim Spielen, drehender Bogen beim Puffern, ! bei Fehler. */

@@ -54,7 +54,7 @@ object DebugTrace {
     }
 
     fun register(context: Context) {
-        if (receiver != null) return
+        if (!BuildConfig.DEBUG || receiver != null) return
         val r = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) = start(c.applicationContext, i.getIntExtra("seconds", 20))
         }

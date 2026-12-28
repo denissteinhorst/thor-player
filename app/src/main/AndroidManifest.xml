@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Nur für den Spektrum-Analyzer (Visualizer auf der eigenen Audio-Session) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -11,12 +12,16 @@
         android:usesCleartextTraffic="true"
         android:theme="@style/Theme.ThorPlayer">
 
+        <receiver
+            android:name=".AppUpdateReceiver"
+            android:exported="false" />
+
         <!-- Unsichtbarer Einstieg: startet das Karussell auf dem Display des letzten Modus -->
         <activity
             android:name=".LaunchActivity"
             android:exported="true"
             android:theme="@android:style/Theme.NoDisplay"
-            android:taskAffinity="dev.steinhorst.thorplayer.launch"
+            android:taskAffinity="${applicationId}.launch"
             android:excludeFromRecents="true"
             android:noHistory="true">
             <intent-filter>
@@ -28,7 +33,7 @@
         <!-- Karussell: Hauptdisplay (bzw. zweites Display, wenn getauscht) -->
         <activity
             android:name=".TopActivity"
-            android:exported="true"
+            android:exported="false"
             android:launchMode="singleTask"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|navigation" />
@@ -38,7 +43,7 @@
             android:name=".BottomActivity"
             android:exported="false"
             android:launchMode="singleInstance"
-            android:taskAffinity="dev.steinhorst.thorplayer.bottom"
+            android:taskAffinity="${applicationId}.bottom"
             android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|navigation" />
     </application>

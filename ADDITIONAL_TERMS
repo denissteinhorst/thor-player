@@ -1,0 +1,41 @@
+Thor Player: Additional Terms under Section 7 of the GNU GPL v3
+===============================================================
+
+Copyright (C) 2026 Denis Steinhorst and Thor Player contributors
+
+Thor Player is free software: you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the
+Free Software Foundation, either version 3 of the License, or (at your
+option) any later version (see LICENSE). It is distributed in the hope
+that it will be useful, but WITHOUT ANY WARRANTY; without even the
+implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+As permitted by Section 7 of the GNU GPL v3, the following additional
+terms apply to the material licensed under the GPL in Thor Player and
+to works based on that material.
+
+1. Author attribution (Section 7(b))
+
+   Conveyed versions must retain the following attribution in the app's
+   Appropriate Legal Notices, for example on the About or License screen:
+
+       Based on Thor Player by Denis Steinhorst
+       https://github.com/denissteinhorst/thor-player
+
+   Retain existing copyright notices in the source and documentation,
+   this file and the LICENSE file.
+
+2. Marking of modified versions (Section 7(c))
+
+   Mark modified versions in a reasonable way as different from the
+   original. Do not present them as official releases or as published
+   or endorsed by the original author. Use a different Android
+   application ID from "dev.steinhorst.thorplayer" for distributed
+   modified versions so they cannot install over the official app.
+
+3. Name and logo (Section 7(e))
+
+   This license grants no trademark rights in the name "Thor Player"
+   or its logo or app icon. Distribute modified versions under a
+   different name and with different branding unless Denis Steinhorst
+   has given written permission. The attribution in term 1 is permitted.
